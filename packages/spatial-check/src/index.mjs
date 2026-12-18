@@ -1,0 +1,7 @@
+// spatial-check: zero-dependency geometry-first visual verification engine.
+
+export { audit, DEFAULT_AUDIT_OPTIONS } from './audit.mjs';
+export { diff, DEFAULT_DIFF_OPTIONS } from './diff.mjs';
+export { saveRecording, replayRecording, record, replay } from './recordings.mjs';
+export { formatReport, formatCompactForAgent } from './format.mjs';
+export { captureDomSnapshot } from './probe.mjs';

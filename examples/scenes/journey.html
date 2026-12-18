@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interactive Journey Scene</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; padding: 24px; background: #f9fafb; color: #111827; }
+    .bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      max-width: 340px;
+      overflow: hidden;
+    }
+    .bar.fixed { overflow: visible; }
+    button { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+    .menu {
+      display: none;
+      position: absolute;
+      top: 52px;
+      left: 16px;
+      width: 200px;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 6px;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+    }
+    .menu.open { display: flex; }
+    .menu button { border: none; text-align: left; }
+  </style>
+</head>
+<body>
+  <section class="bar" id="action-bar" data-testid="action-bar">
+    <button id="open-broken" data-testid="open-broken-menu">Open broken menu</button>
+    <button id="fix-menu" data-testid="fix-menu">Fix menu</button>
+    <div class="menu" id="action-menu" role="menu" data-testid="action-menu">
+      <button role="menuitem" data-testid="item-rename">Rename</button>
+      <button role="menuitem" data-testid="item-archive">Archive</button>
+      <button role="menuitem" data-testid="item-delete">Delete</button>
+    </div>
+  </section>
+  <script>
+    const bar = document.getElementById('action-bar');
+    const menu = document.getElementById('action-menu');
+    document.getElementById('open-broken').addEventListener('click', () => {
+      bar.classList.remove('fixed');
+      menu.classList.add('open');
+    });
+    document.getElementById('fix-menu').addEventListener('click', () => {
+      bar.classList.add('fixed');
+      menu.classList.add('open');
+    });
+  </script>
+</body>
+</html>

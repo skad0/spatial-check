@@ -1,0 +1,237 @@
+// TypeScript declarations for spatial-check
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SpatialNode {
+  id: string;
+  parentId: string | null;
+  tag: string;
+  role: string | null;
+  label: string;
+  rect: Rect;
+  viewportRect?: Rect;
+  display: string;
+  position: string;
+  overflow: string;
+  overflowX: string;
+  overflowY: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+  isLeaf: boolean;
+  isInteractive: boolean;
+  isPopover: boolean;
+  isFloating: boolean;
+  ignored: boolean;
+  peerGroup: string | null;
+  gridRow: number | null;
+  gridCol: number | null;
+  gridRowTrackPx: number | null;
+  textSnippet: string;
+}
+
+export interface SpatialSnapshot {
+  viewportId: string;
+  viewportWidthPx: number;
+  viewportHeightPx: number;
+  url?: string;
+  nodes: SpatialNode[];
+}
+
+export type AuditFindingKind =
+  | 'HORIZONTAL_OVERFLOW'
+  | 'UNINTENDED_OVERLAP'
+  | 'CONTAINER_CLIP'
+  | 'POPOVER_CLIP'
+  | 'GRID_ROW_CRUSH'
+  | 'PEER_ASYMMETRY'
+  | 'TARGET_TOO_SMALL'
+  | 'FORBIDDEN_TEXT';
+
+export type DiffFindingKind =
+  | 'OVERLAP'
+  | 'GAP_COLLAPSE'
+  | 'ALIGNMENT_DRIFT'
+  | 'CONTAINER_CLIP'
+  | 'GRID_ROW_CRUSH'
+  | 'PEER_ASYMMETRY'
+  | 'BREAKPOINT_OVERFLOW';
+
+export type FindingKind = AuditFindingKind | DiffFindingKind;
+
+export interface Finding {
+  kind: FindingKind;
+  severity: 'error' | 'warning';
+  viewportId: string;
+  nodeId: string;
+  secondaryNodeId?: string;
+  message: string;
+  metrics: Record<string, number | string | boolean | null>;
+}
+
+export interface SpatialReport {
+  ok: boolean;
+  mode: 'audit' | 'diff';
+  durationMs: number;
+  viewportsChecked: string[];
+  findings: Finding[];
+}
+
+export interface AuditOptions {
+  tolerancePx?: number;
+  overlapFloorPx?: number;
+  clipTolPx?: number;
+  noiseFloorPx?: number;
+  peerAsymmetryPx?: number;
+  minTargetPx?: number | boolean | null;
+  forbiddenText?: Array<RegExp | string> | RegExp | string | null;
+  rules?: FindingKind[] | Partial<Record<FindingKind, boolean>> | null;
+  ignoreIds?: string[] | null;
+}
+
+export interface DiffOptions {
+  proximityMaxPx?: number;
+  perpOverlapMin?: number;
+  alignBeforeTolPx?: number;
+  alignMaxDistPx?: number;
+  noiseFloorPx?: number;
+  overlapFloorPx?: number;
+  gapMinBeforePx?: number;
+  minGapPx?: number;
+  gapCollapseRatio?: number;
+  tolerancePx?: number;
+  clipTolPx?: number;
+  peerAsymmetryPx?: number;
+  rules?: DiffFindingKind[] | Partial<Record<DiffFindingKind, boolean>> | null;
+  ignoreIds?: string[] | null;
+}
+
+export interface ProbeOptions {
+  viewportId?: string;
+  rootSelector?: string;
+  ignoreSelectors?: string[];
+}
+
+export interface ViewportSpec {
+  id?: string;
+  width: number;
+  height?: number;
+}
+
+export interface CaptureOptions {
+  viewports?: Array<number | ViewportSpec>;
+  height?: number;
+  rootSelector?: string;
+  ignoreSelectors?: string[];
+}
+
+export interface AuditPageOptions extends CaptureOptions, AuditOptions {}
+
+export interface JourneyStep {
+  name: string;
+  act?: (page: unknown) => Promise<void> | void;
+  diffFromPrev?: boolean;
+  rules?: AuditOptions & DiffOptions;
+}
+
+export interface JourneyOptions extends CaptureOptions {
+  steps: JourneyStep[];
+  rules?: AuditOptions & DiffOptions;
+}
+
+export interface JourneyStepResult {
+  name: string;
+  ok: boolean;
+  snapshots: SpatialSnapshot[];
+  audit: SpatialReport;
+  diff?: SpatialReport;
+}
+
+export interface JourneyResult {
+  ok: boolean;
+  steps: JourneyStepResult[];
+  totalFindings: number;
+  durationMs: number;
+}
+
+export interface RecordingBundle {
+  name?: string;
+  url?: string;
+  createdAt?: string;
+  rules?: AuditOptions & DiffOptions;
+  snapshots?: SpatialSnapshot[];
+  steps?: Array<{
+    name: string;
+    snapshots: SpatialSnapshot[];
+    diffFromPrev?: boolean;
+  }>;
+}
+
+export interface SaveRecordingResult {
+  dir: string;
+  manifestPath: string;
+  blobCount: number;
+  stepCount: number;
+  manifest: Record<string, unknown>;
+}
+
+export interface ReplayResult {
+  ok: boolean;
+  name: string;
+  dir: string;
+  verifiedBlobs: number;
+  totalFindings: number;
+  durationMs: number;
+  steps: JourneyStepResult[];
+}
+
+export const DEFAULT_AUDIT_OPTIONS: Readonly<Required<AuditOptions>>;
+export const DEFAULT_DIFF_OPTIONS: Readonly<Required<DiffOptions>>;
+
+export function audit(snapshots: SpatialSnapshot | SpatialSnapshot[], options?: AuditOptions): SpatialReport;
+export function diff(
+  before: SpatialSnapshot | SpatialSnapshot[],
+  after: SpatialSnapshot | SpatialSnapshot[],
+  options?: DiffOptions,
+): SpatialReport;
+
+export function saveRecording(dir: string, journey: RecordingBundle | SpatialSnapshot[]): SaveRecordingResult;
+export function replayRecording(dir: string, options?: AuditOptions & DiffOptions): ReplayResult;
+export const record: typeof saveRecording;
+export const replay: typeof replayRecording;
+
+export function formatReport(report: SpatialReport): string;
+export function formatCompactForAgent(report: SpatialReport, maxFindings?: number): string;
+
+export function captureDomSnapshot(options?: ProbeOptions): SpatialSnapshot;
+export function capture(page: unknown, options?: CaptureOptions): Promise<SpatialSnapshot[]>;
+export function auditPage(page: unknown, options?: AuditPageOptions): Promise<SpatialReport>;
+export function runJourney(page: unknown, options: JourneyOptions): Promise<JourneyResult>;
+
+export interface SpatialMatcherResult {
+  pass: boolean;
+  message: () => string;
+}
+
+export const spatialMatchers: {
+  toPassSpatialAudit(received: unknown, options?: AuditPageOptions): Promise<SpatialMatcherResult>;
+  toHaveNoSpatialRegressions(received: SpatialReport): SpatialMatcherResult;
+  toPassAllSteps(received: JourneyResult): SpatialMatcherResult;
+};
+
+export function loadPlaywright(): Promise<{ chromium: unknown; module: unknown }>;
+export function launchChromium(options?: Record<string, unknown>): Promise<unknown>;
+export function runCli(
+  argv: string[],
+  io?: { stdout?: NodeJS.WritableStream; stderr?: NodeJS.WritableStream },
+): Promise<number | null>;
+export function startMcpServer(
+  input?: NodeJS.ReadableStream,
+  output?: NodeJS.WritableStream,
+): { handler: { handleMessage(msg: unknown): Promise<unknown>; close(): Promise<void> }; shutdown(): void };

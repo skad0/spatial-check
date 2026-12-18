@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sibling Overlap Scene</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; padding: 32px 24px; color: #111827; }
+    .hero { max-width: 640px; }
+    .hero h1 { font-size: 36px; line-height: 1.2; }
+    /* Bug: negative top margin forces subtitle to overlap hero title */
+    .hero p { font-size: 18px; line-height: 1.4; margin-top: -24px; color: #374151; }
+  </style>
+</head>
+<body>
+  <section class="hero" data-testid="hero-section">
+    <h1 data-testid="hero-title">Design with confidence</h1>
+    <p data-testid="hero-subtitle">Catch layout regressions before they reach production.</p>
+  </section>
+</body>
+</html>

@@ -1,0 +1,613 @@
+// Pure zero-dependency single-state geometry audit engine.
+// Matches INTERFACE.md 1:1 with crates/spatial-check.
+
+export const DEFAULT_AUDIT_OPTIONS = Object.freeze({
+  tolerancePx: 2,
+  overlapFloorPx: 2,
+  clipTolPx: 2,
+  noiseFloorPx: 3,
+  peerAsymmetryPx: 8,
+  minTargetPx: null,
+  forbiddenText: null,
+  rules: null,
+  ignoreIds: null,
+});
+
+export function roundPx(n) {
+  return Math.round(n * 100) / 100;
+}
+
+export function isClipAxis(axisVal, shorthandVal) {
+  const v = axisVal || shorthandVal || 'visible';
+  return v === 'hidden' || v === 'clip';
+}
+
+export function isContainedAxis(axisVal, shorthandVal) {
+  const v = axisVal || shorthandVal || 'visible';
+  return v === 'hidden' || v === 'clip' || v === 'auto' || v === 'scroll';
+}
+
+export function sortFindings(findings) {
+  return findings.sort((a, b) => {
+    if (a.viewportId !== b.viewportId) return a.viewportId < b.viewportId ? -1 : 1;
+    if (a.kind !== b.kind) return a.kind < b.kind ? -1 : 1;
+    if (a.nodeId !== b.nodeId) return a.nodeId < b.nodeId ? -1 : 1;
+    const sa = a.secondaryNodeId ?? '';
+    const sb = b.secondaryNodeId ?? '';
+    if (sa !== sb) return sa < sb ? -1 : 1;
+    if (a.message !== b.message) return a.message < b.message ? -1 : 1;
+    return 0;
+  });
+}
+
+function isRuleEnabled(kind, rulesOption) {
+  if (!rulesOption) return true;
+  if (Array.isArray(rulesOption)) return rulesOption.includes(kind);
+  if (typeof rulesOption === 'object') {
+    if (kind in rulesOption) return Boolean(rulesOption[kind]);
+    return true;
+  }
+  return true;
+}
+
+function normalizeSnapshots(snapshots) {
+  if (!snapshots) return [];
+  return Array.isArray(snapshots) ? snapshots : [snapshots];
+}
+
+function compilePatterns(forbiddenText) {
+  if (!forbiddenText) return [];
+  const list = Array.isArray(forbiddenText) ? forbiddenText : [forbiddenText];
+  const out = [];
+  for (const item of list) {
+    if (item instanceof RegExp) {
+      out.push({
+        source: item.toString(),
+        test: (text) => new RegExp(item.source, item.flags.replace(/[gy]/g, '')).exec(text),
+      });
+    } else if (typeof item === 'string' && item.length > 0) {
+      let rx = null;
+      try {
+        rx = new RegExp(item);
+      } catch {
+        rx = null;
+      }
+      out.push({
+        source: item,
+        test: (text) => {
+          if (rx) return rx.exec(text);
+          const idx = text.indexOf(item);
+          return idx >= 0 ? [item] : null;
+        },
+      });
+    }
+  }
+  return out;
+}
+
+export function detectSiblingOverlaps(snapshot, opts = {}) {
+  const overlapFloorPx = opts.overlapFloorPx ?? DEFAULT_AUDIT_OPTIONS.overlapFloorPx;
+  const ignoreSet = opts.ignoreSet ?? null;
+  const groups = new Map();
+
+  for (const n of snapshot.nodes || []) {
+    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (!n.isLeaf || n.isFloating || n.isPopover) continue;
+    if (!n.parentId || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
+    let list = groups.get(n.parentId);
+    if (!list) {
+      list = [];
+      groups.set(n.parentId, list);
+    }
+    list.push(n);
+  }
+
+  const hits = [];
+  for (const siblings of groups.values()) {
+    if (siblings.length < 2) continue;
+    const sorted = siblings.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (let i = 0; i < sorted.length; i++) {
+      const a = sorted[i];
+      for (let j = i + 1; j < sorted.length; j++) {
+        const b = sorted[j];
+        const ix = Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
+        const iy = Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y);
+        if (ix > overlapFloorPx && iy > overlapFloorPx) {
+          hits.push({
+            a,
+            b,
+            overlapXPx: roundPx(ix),
+            overlapYPx: roundPx(iy),
+            overlapAreaPx: roundPx(ix * iy),
+          });
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+export function detectHorizontalOverflows(snapshot, opts = {}) {
+  const tolerancePx = opts.tolerancePx ?? DEFAULT_AUDIT_OPTIONS.tolerancePx;
+  const ignoreSet = opts.ignoreSet ?? null;
+  const nodes = snapshot.nodes || [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const vpW = snapshot.viewportWidthPx;
+  const hits = [];
+
+  for (const n of nodes) {
+    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (n.isPopover) continue;
+    if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
+
+    // Skip descendants whose horizontal overflow is contained by an overflow-x hidden/clip/auto/scroll ancestor.
+    let containedByAncestor = false;
+    let curParent = n.parentId;
+    let guard = 0;
+    while (curParent && guard++ < 64) {
+      const anc = byId.get(curParent);
+      if (!anc) break;
+      if (isContainedAxis(anc.overflowX, anc.overflow)) {
+        containedByAncestor = true;
+        break;
+      }
+      curParent = anc.parentId;
+    }
+    if (containedByAncestor) continue;
+
+    const right = n.rect.x + n.rect.w;
+    const overflowRightPx = right - vpW;
+    const overflowLeftPx = -n.rect.x;
+    if (overflowRightPx > tolerancePx || overflowLeftPx > tolerancePx) {
+      hits.push({
+        node: n,
+        overflowRightPx: roundPx(Math.max(0, overflowRightPx)),
+        overflowLeftPx: roundPx(Math.max(0, overflowLeftPx)),
+        nodeRightPx: roundPx(right),
+        nodeLeftPx: roundPx(n.rect.x),
+        viewportWidthPx: vpW,
+      });
+    }
+  }
+  return hits;
+}
+
+export function detectPopoverClips(snapshot, opts = {}) {
+  const clipTolPx = opts.clipTolPx ?? DEFAULT_AUDIT_OPTIONS.clipTolPx;
+  const ignoreSet = opts.ignoreSet ?? null;
+  const nodes = snapshot.nodes || [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const hits = [];
+  const clippingAncestorIds = new Set();
+
+  for (const n of nodes) {
+    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (!n.isPopover || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
+
+    // 1. Check overflow: hidden/clip ancestors
+    let curParent = n.parentId;
+    let guard = 0;
+    while (curParent && guard++ < 64) {
+      const anc = byId.get(curParent);
+      if (!anc) break;
+      const clipX = isClipAxis(anc.overflowX, anc.overflow);
+      const clipY = isClipAxis(anc.overflowY, anc.overflow);
+      if ((clipX || clipY) && anc.rect && anc.rect.w > 0 && anc.rect.h > 0) {
+        const clipLeftPx = clipX ? Math.max(0, anc.rect.x - n.rect.x) : 0;
+        const clipRightPx = clipX ? Math.max(0, (n.rect.x + n.rect.w) - (anc.rect.x + anc.rect.w)) : 0;
+        const clipTopPx = clipY ? Math.max(0, anc.rect.y - n.rect.y) : 0;
+        const clipBottomPx = clipY ? Math.max(0, (n.rect.y + n.rect.h) - (anc.rect.y + anc.rect.h)) : 0;
+        if (clipLeftPx > clipTolPx || clipRightPx > clipTolPx || clipTopPx > clipTolPx || clipBottomPx > clipTolPx) {
+          clippingAncestorIds.add(anc.id);
+          hits.push({
+            node: n,
+            ancestor: anc,
+            clippedBy: 'ancestor',
+            clipTopPx: roundPx(clipTopPx),
+            clipRightPx: roundPx(clipRightPx),
+            clipBottomPx: roundPx(clipBottomPx),
+            clipLeftPx: roundPx(clipLeftPx),
+          });
+          break;
+        }
+      }
+      curParent = anc.parentId;
+    }
+
+    // 2. Check viewport bounds
+    const vr = n.viewportRect || n.rect;
+    const vpW = snapshot.viewportWidthPx;
+    const vpH = snapshot.viewportHeightPx;
+    const vpLeft = Math.max(0, -vr.x);
+    const vpTop = Math.max(0, -vr.y);
+    const vpRight = vpW > 0 ? Math.max(0, (vr.x + vr.w) - vpW) : 0;
+    const vpBottom = vpH > 0 ? Math.max(0, (vr.y + vr.h) - vpH) : 0;
+    if (vpLeft > clipTolPx || vpTop > clipTolPx || vpRight > clipTolPx || vpBottom > clipTolPx) {
+      hits.push({
+        node: n,
+        ancestor: null,
+        clippedBy: 'viewport',
+        clipTopPx: roundPx(vpTop),
+        clipRightPx: roundPx(vpRight),
+        clipBottomPx: roundPx(vpBottom),
+        clipLeftPx: roundPx(vpLeft),
+      });
+    }
+  }
+
+  return { hits, clippingAncestorIds };
+}
+
+export function detectContainerClips(snapshot, opts = {}) {
+  const clipTolPx = opts.clipTolPx ?? DEFAULT_AUDIT_OPTIONS.clipTolPx;
+  const ignoreSet = opts.ignoreSet ?? null;
+  const popoverClippingAncestors = opts.popoverClippingAncestors ?? new Set();
+  const nodes = snapshot.nodes || [];
+  const childrenByParent = new Map();
+
+  for (const n of nodes) {
+    if (!n.parentId || n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    let list = childrenByParent.get(n.parentId);
+    if (!list) {
+      list = [];
+      childrenByParent.set(n.parentId, list);
+    }
+    list.push(n);
+  }
+
+  const hits = [];
+  for (const n of nodes) {
+    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
+    const clipX = isClipAxis(n.overflowX, n.overflow);
+    const clipY = isClipAxis(n.overflowY, n.overflow);
+    if (!clipX && !clipY) continue;
+
+    // Check direct non-popover children extending outside container bounds
+    const children = childrenByParent.get(n.id) || [];
+    let reportedChild = false;
+    for (const child of children) {
+      if (child.isPopover || !child.rect || child.rect.w <= 0 || child.rect.h <= 0) continue;
+      const cxLeft = clipX ? Math.max(0, n.rect.x - child.rect.x) : 0;
+      const cxRight = clipX ? Math.max(0, (child.rect.x + child.rect.w) - (n.rect.x + n.rect.w)) : 0;
+      const cyTop = clipY ? Math.max(0, n.rect.y - child.rect.y) : 0;
+      const cyBottom = clipY ? Math.max(0, (child.rect.y + child.rect.h) - (n.rect.y + n.rect.h)) : 0;
+      if (cxLeft > clipTolPx || cxRight > clipTolPx || cyTop > clipTolPx || cyBottom > clipTolPx) {
+        hits.push({
+          node: n,
+          child,
+          clipXPx: roundPx(Math.max(cxLeft, cxRight)),
+          clipYPx: roundPx(Math.max(cyTop, cyBottom)),
+          reason: 'child-overflow',
+        });
+        reportedChild = true;
+      }
+    }
+    if (reportedChild) continue;
+
+    // Skip scroll-based clip if this container only clipped an open popover (reported as POPOVER_CLIP)
+    if (popoverClippingAncestors.has(n.id)) continue;
+
+    const scrollOverX = clipX && typeof n.scrollWidth === 'number' && typeof n.clientWidth === 'number' && n.clientWidth > 0
+      ? n.scrollWidth - n.clientWidth
+      : 0;
+    const scrollOverY = clipY && typeof n.scrollHeight === 'number' && typeof n.clientHeight === 'number' && n.clientHeight > 0
+      ? n.scrollHeight - n.clientHeight
+      : 0;
+
+    if (scrollOverX > clipTolPx || scrollOverY > clipTolPx) {
+      hits.push({
+        node: n,
+        child: null,
+        clipXPx: roundPx(Math.max(0, scrollOverX)),
+        clipYPx: roundPx(Math.max(0, scrollOverY)),
+        reason: 'scroll-overflow',
+      });
+    }
+  }
+  return hits;
+}
+
+export function detectGridRowCrushes(snapshot, opts = {}) {
+  const noiseFloorPx = opts.noiseFloorPx ?? DEFAULT_AUDIT_OPTIONS.noiseFloorPx;
+  const ignoreSet = opts.ignoreSet ?? null;
+  const hits = [];
+
+  for (const n of snapshot.nodes || []) {
+    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (typeof n.gridRowTrackPx !== 'number' || n.gridRowTrackPx <= 0) continue;
+    if (!n.rect) continue;
+    const effectiveH = Math.max(n.rect.h || 0, n.scrollHeight || 0);
+    const excessPx = effectiveH - n.gridRowTrackPx;
+    if (excessPx > noiseFloorPx) {
+      hits.push({
+        node: n,
+        trackPx: roundPx(n.gridRowTrackPx),
+        actualHeightPx: roundPx(n.rect.h || 0),
+        scrollHeightPx: roundPx(n.scrollHeight || 0),
+        excessPx: roundPx(excessPx),
+      });
+    }
+  }
+  return hits;
+}
+
+export function detectPeerAsymmetries(snapshot, opts = {}) {
+  const peerAsymmetryPx = opts.peerAsymmetryPx ?? DEFAULT_AUDIT_OPTIONS.peerAsymmetryPx;
+  const ignoreSet = opts.ignoreSet ?? null;
+  const groups = new Map();
+
+  for (const n of snapshot.nodes || []) {
+    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (!n.peerGroup || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
+    const key = `${n.parentId ?? ''}::${n.peerGroup}`;
+    let list = groups.get(key);
+    if (!list) {
+      list = [];
+      groups.set(key, list);
+    }
+    list.push(n);
+  }
+
+  const hits = [];
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    // Cluster into horizontal bands by vertical range overlap
+    const sorted = members.slice().sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+    const bands = [];
+    for (const item of sorted) {
+      const top = item.rect.y;
+      const bottom = item.rect.y + item.rect.h;
+      let placed = false;
+      for (const band of bands) {
+        const overlapY = Math.min(band.maxBottom, bottom) - Math.max(band.minTop, top);
+        if (overlapY > 0) {
+          band.items.push(item);
+          band.minTop = Math.min(band.minTop, top);
+          band.maxBottom = Math.max(band.maxBottom, bottom);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        bands.push({ minTop: top, maxBottom: bottom, items: [item] });
+      }
+    }
+
+    for (const band of bands) {
+      if (band.items.length < 2) continue;
+      let minItem = band.items[0];
+      let maxItem = band.items[0];
+      for (const item of band.items) {
+        if (item.rect.h < minItem.rect.h || (item.rect.h === minItem.rect.h && item.id < minItem.id)) {
+          minItem = item;
+        }
+        if (item.rect.h > maxItem.rect.h || (item.rect.h === maxItem.rect.h && item.id < maxItem.id)) {
+          maxItem = item;
+        }
+      }
+      const deltaPx = maxItem.rect.h - minItem.rect.h;
+      if (deltaPx > peerAsymmetryPx) {
+        hits.push({
+          peerGroup: maxItem.peerGroup,
+          maxItem,
+          minItem,
+          maxHeightPx: roundPx(maxItem.rect.h),
+          minHeightPx: roundPx(minItem.rect.h),
+          deltaPx: roundPx(deltaPx),
+        });
+      }
+    }
+  }
+  return hits;
+}
+
+export function audit(snapshots, options = {}) {
+  const t0 = performance.now();
+  const list = normalizeSnapshots(snapshots);
+  const opts = { ...DEFAULT_AUDIT_OPTIONS, ...options };
+  const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
+  const checkOpts = { ...opts, ignoreSet };
+  const findings = [];
+  const viewportsChecked = [];
+
+  const minTargetPx =
+    opts.minTargetPx === true
+      ? 24
+      : typeof opts.minTargetPx === 'number' && opts.minTargetPx > 0
+        ? opts.minTargetPx
+        : null;
+  const forbiddenPatterns = compilePatterns(opts.forbiddenText);
+
+  for (const snapshot of list) {
+    const vpId = snapshot.viewportId || `vp-${snapshot.viewportWidthPx}`;
+    viewportsChecked.push(vpId);
+
+    // 1. HORIZONTAL_OVERFLOW
+    if (isRuleEnabled('HORIZONTAL_OVERFLOW', opts.rules)) {
+      for (const h of detectHorizontalOverflows(snapshot, checkOpts)) {
+        const dir = h.overflowRightPx >= h.overflowLeftPx
+          ? `right edge (${h.nodeRightPx}px) exceeds viewport (${h.viewportWidthPx}px) by ${h.overflowRightPx}px`
+          : `left edge (${h.nodeLeftPx}px) extends past viewport by ${h.overflowLeftPx}px`;
+        findings.push({
+          kind: 'HORIZONTAL_OVERFLOW',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.node.id,
+          message: `${h.node.id} overflows horizontally: ${dir}`,
+          metrics: {
+            overflowRightPx: h.overflowRightPx,
+            overflowLeftPx: h.overflowLeftPx,
+            nodeRightPx: h.nodeRightPx,
+            nodeLeftPx: h.nodeLeftPx,
+            viewportWidthPx: h.viewportWidthPx,
+          },
+        });
+      }
+    }
+
+    // 2. UNINTENDED_OVERLAP
+    if (isRuleEnabled('UNINTENDED_OVERLAP', opts.rules)) {
+      for (const h of detectSiblingOverlaps(snapshot, checkOpts)) {
+        findings.push({
+          kind: 'UNINTENDED_OVERLAP',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.a.id,
+          secondaryNodeId: h.b.id,
+          message: `${h.a.id} overlaps sibling ${h.b.id} by ${h.overlapXPx}x${h.overlapYPx}px`,
+          metrics: {
+            overlapXPx: h.overlapXPx,
+            overlapYPx: h.overlapYPx,
+            overlapAreaPx: h.overlapAreaPx,
+          },
+        });
+      }
+    }
+
+    // 4. POPOVER_CLIP (computed before CONTAINER_CLIP to prevent duplicate ancestor noise)
+    const popoverRes = detectPopoverClips(snapshot, checkOpts);
+    if (isRuleEnabled('POPOVER_CLIP', opts.rules)) {
+      for (const h of popoverRes.hits) {
+        const byLabel = h.clippedBy === 'ancestor' ? `ancestor ${h.ancestor.id}` : 'viewport bounds';
+        const maxClip = Math.max(h.clipTopPx, h.clipRightPx, h.clipBottomPx, h.clipLeftPx);
+        findings.push({
+          kind: 'POPOVER_CLIP',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.node.id,
+          ...(h.ancestor ? { secondaryNodeId: h.ancestor.id } : {}),
+          message: `Popover ${h.node.id} is clipped by ${byLabel} (max ${maxClip}px)`,
+          metrics: {
+            clippedBy: h.clippedBy,
+            clipTopPx: h.clipTopPx,
+            clipRightPx: h.clipRightPx,
+            clipBottomPx: h.clipBottomPx,
+            clipLeftPx: h.clipLeftPx,
+          },
+        });
+      }
+    }
+
+    // 3. CONTAINER_CLIP
+    if (isRuleEnabled('CONTAINER_CLIP', opts.rules)) {
+      for (const h of detectContainerClips(snapshot, {
+        ...checkOpts,
+        popoverClippingAncestors: popoverRes.clippingAncestorIds,
+      })) {
+        const msg = h.child
+          ? `Container ${h.node.id} clips child ${h.child.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`
+          : `Container ${h.node.id} clips overflow content (x:${h.clipXPx}px, y:${h.clipYPx}px)`;
+        findings.push({
+          kind: 'CONTAINER_CLIP',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.node.id,
+          ...(h.child ? { secondaryNodeId: h.child.id } : {}),
+          message: msg,
+          metrics: {
+            clipXPx: h.clipXPx,
+            clipYPx: h.clipYPx,
+            reason: h.reason,
+          },
+        });
+      }
+    }
+
+    // 5. GRID_ROW_CRUSH
+    if (isRuleEnabled('GRID_ROW_CRUSH', opts.rules)) {
+      for (const h of detectGridRowCrushes(snapshot, checkOpts)) {
+        findings.push({
+          kind: 'GRID_ROW_CRUSH',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.node.id,
+          message: `${h.node.id} exceeds fixed ${h.trackPx}px grid row track by ${h.excessPx}px`,
+          metrics: {
+            trackPx: h.trackPx,
+            actualHeightPx: h.actualHeightPx,
+            scrollHeightPx: h.scrollHeightPx,
+            excessPx: h.excessPx,
+          },
+        });
+      }
+    }
+
+    // 6. PEER_ASYMMETRY
+    if (isRuleEnabled('PEER_ASYMMETRY', opts.rules)) {
+      for (const h of detectPeerAsymmetries(snapshot, checkOpts)) {
+        findings.push({
+          kind: 'PEER_ASYMMETRY',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.maxItem.id,
+          secondaryNodeId: h.minItem.id,
+          message: `Peers ${h.maxItem.id} (${h.maxHeightPx}px) and ${h.minItem.id} (${h.minHeightPx}px) diverge by ${h.deltaPx}px`,
+          metrics: {
+            peerGroup: h.peerGroup,
+            maxHeightPx: h.maxHeightPx,
+            minHeightPx: h.minHeightPx,
+            deltaPx: h.deltaPx,
+          },
+        });
+      }
+    }
+
+    // 7. TARGET_TOO_SMALL (opt-in)
+    if (minTargetPx !== null && isRuleEnabled('TARGET_TOO_SMALL', opts.rules)) {
+      for (const n of snapshot.nodes || []) {
+        if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+        if (!n.isInteractive || !n.rect) continue;
+        if (n.rect.w < minTargetPx || n.rect.h < minTargetPx) {
+          findings.push({
+            kind: 'TARGET_TOO_SMALL',
+            severity: 'error',
+            viewportId: vpId,
+            nodeId: n.id,
+            message: `Interactive target ${n.id} is ${roundPx(n.rect.w)}x${roundPx(n.rect.h)}px (min ${minTargetPx}px)`,
+            metrics: {
+              widthPx: roundPx(n.rect.w),
+              heightPx: roundPx(n.rect.h),
+              minTargetPx,
+            },
+          });
+        }
+      }
+    }
+
+    // 8. FORBIDDEN_TEXT (opt-in)
+    if (forbiddenPatterns.length > 0 && isRuleEnabled('FORBIDDEN_TEXT', opts.rules)) {
+      for (const n of snapshot.nodes || []) {
+        if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+        if (!n.textSnippet) continue;
+        for (const pat of forbiddenPatterns) {
+          const match = pat.test(n.textSnippet);
+          if (match) {
+            findings.push({
+              kind: 'FORBIDDEN_TEXT',
+              severity: 'error',
+              viewportId: vpId,
+              nodeId: n.id,
+              message: `${n.id} contains forbidden text "${match[0]}"`,
+              metrics: {
+                matched: match[0],
+                pattern: pat.source,
+                textSnippet: n.textSnippet,
+              },
+            });
+          }
+        }
+      }
+    }
+  }
+
+  sortFindings(findings);
+  const errorCount = findings.filter((f) => f.severity === 'error').length;
+  return {
+    ok: errorCount === 0,
+    mode: 'audit',
+    durationMs: roundPx(performance.now() - t0),
+    viewportsChecked,
+    findings,
+  };
+}

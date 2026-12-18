@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mobile Horizontal Overflow Scene</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; padding: 24px; color: #111827; }
+    .hero { display: flex; flex-direction: column; gap: 16px; }
+    /* Bug: fixed 520px width overflows a 390px mobile viewport */
+    .wide-cta { width: 520px; padding: 14px 20px; background: #1d4ed8; color: #fff; border: none; border-radius: 8px; font-size: 16px; text-align: left; }
+  </style>
+</head>
+<body>
+  <main class="hero" data-testid="hero">
+    <h1 data-testid="hero-title">Checkout</h1>
+    <button class="wide-cta" data-testid="wide-cta">Complete your annual enterprise subscription</button>
+  </main>
+</body>
+</html>

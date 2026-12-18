@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Toolbar Container Clip Scene</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; padding: 24px; background: #f9fafb; }
+    /* Bug: fixed 280px toolbar with overflow: hidden clips the right-side publish button */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 280px;
+      padding: 10px 12px;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .toolbar button {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar" role="toolbar" data-testid="editor-toolbar">
+    <button data-testid="btn-undo">Undo</button>
+    <button data-testid="btn-redo">Redo</button>
+    <button data-testid="btn-preview">Preview</button>
+    <button data-testid="btn-publish">Publish Site</button>
+  </div>
+</body>
+</html>

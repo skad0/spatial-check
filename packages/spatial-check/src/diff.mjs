@@ -1,0 +1,410 @@
+// Pure zero-dependency before/after spatial regression diff engine.
+// Implements the Intentional vs. Coincidental Alignment Filter per INTERFACE.md.
+
+import {
+  DEFAULT_AUDIT_OPTIONS,
+  detectContainerClips,
+  detectGridRowCrushes,
+  detectHorizontalOverflows,
+  detectPeerAsymmetries,
+  detectPopoverClips,
+  detectSiblingOverlaps,
+  roundPx,
+  sortFindings,
+} from './audit.mjs';
+
+export const DEFAULT_DIFF_OPTIONS = Object.freeze({
+  proximityMaxPx: 96,
+  perpOverlapMin: 0.25,
+  alignBeforeTolPx: 2,
+  alignMaxDistPx: 64,
+  noiseFloorPx: 3,
+  overlapFloorPx: 2,
+  gapMinBeforePx: 8,
+  minGapPx: 2,
+  gapCollapseRatio: 0.5,
+  tolerancePx: DEFAULT_AUDIT_OPTIONS.tolerancePx,
+  clipTolPx: DEFAULT_AUDIT_OPTIONS.clipTolPx,
+  peerAsymmetryPx: DEFAULT_AUDIT_OPTIONS.peerAsymmetryPx,
+  rules: null,
+  ignoreIds: null,
+});
+
+function isRuleEnabled(kind, rulesOption) {
+  if (!rulesOption) return true;
+  if (Array.isArray(rulesOption)) return rulesOption.includes(kind);
+  if (typeof rulesOption === 'object') {
+    if (kind in rulesOption) return Boolean(rulesOption[kind]);
+    return true;
+  }
+  return true;
+}
+
+function normalizeSnapshots(snapshots) {
+  if (!snapshots) return [];
+  return Array.isArray(snapshots) ? snapshots : [snapshots];
+}
+
+function matchBeforeSnapshot(afterSnap, beforeList) {
+  if (beforeList.length === 0) return null;
+  const exact = beforeList.find((b) => b.viewportId && b.viewportId === afterSnap.viewportId);
+  if (exact) return exact;
+  let best = null;
+  let bestDiff = Infinity;
+  for (const b of beforeList) {
+    const d = Math.abs((b.viewportWidthPx ?? 0) - (afterSnap.viewportWidthPx ?? 0));
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function intervalOverlap(aStart, aEnd, bStart, bEnd) {
+  return Math.max(0, Math.min(aEnd, bEnd) - Math.max(aStart, bStart));
+}
+
+function edgeGap(aStart, aEnd, bStart, bEnd) {
+  if (bStart >= aEnd) return bStart - aEnd;
+  if (aStart >= bEnd) return aStart - bEnd;
+  return -(Math.min(aEnd, bEnd) - Math.max(aStart, bStart));
+}
+
+function pairKey(aId, bId) {
+  return aId < bId ? `${aId}\0${bId}` : `${bId}\0${aId}`;
+}
+
+export function diff(before, after, options = {}) {
+  const t0 = performance.now();
+  const beforeList = normalizeSnapshots(before);
+  const afterList = normalizeSnapshots(after);
+  const opts = { ...DEFAULT_DIFF_OPTIONS, ...options };
+  const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
+  const checkOpts = { ...opts, ignoreSet };
+  const findings = [];
+  const viewportsChecked = [];
+
+  for (const afterSnap of afterList) {
+    const vpId = afterSnap.viewportId || `vp-${afterSnap.viewportWidthPx}`;
+    viewportsChecked.push(vpId);
+    const beforeSnap = matchBeforeSnapshot(afterSnap, beforeList);
+    if (!beforeSnap) continue;
+
+    // 1. OVERLAP (NEW sibling leaf overlap in after)
+    if (isRuleEnabled('OVERLAP', opts.rules)) {
+      const beforeOverlaps = new Set(
+        detectSiblingOverlaps(beforeSnap, checkOpts).map((h) => pairKey(h.a.id, h.b.id)),
+      );
+      for (const h of detectSiblingOverlaps(afterSnap, checkOpts)) {
+        if (!beforeOverlaps.has(pairKey(h.a.id, h.b.id))) {
+          findings.push({
+            kind: 'OVERLAP',
+            severity: 'error',
+            viewportId: vpId,
+            nodeId: h.a.id,
+            secondaryNodeId: h.b.id,
+            message: `New overlap between ${h.a.id} and ${h.b.id} (${h.overlapXPx}x${h.overlapYPx}px)`,
+            metrics: {
+              overlapXPx: h.overlapXPx,
+              overlapYPx: h.overlapYPx,
+              overlapAreaPx: h.overlapAreaPx,
+            },
+          });
+        }
+      }
+    }
+
+    // Build sibling maps for GAP_COLLAPSE & ALIGNMENT_DRIFT
+    const beforeById = new Map((beforeSnap.nodes || []).map((n) => [n.id, n]));
+    const afterById = new Map((afterSnap.nodes || []).map((n) => [n.id, n]));
+
+    // Group matched non-ignored, non-floating siblings sharing the same non-null parentId in BOTH snapshots
+    const siblingGroups = new Map();
+    for (const [id, aNode] of afterById) {
+      const bNode = beforeById.get(id);
+      if (!bNode) continue;
+      if (aNode.ignored || bNode.ignored || (ignoreSet && ignoreSet.has(id))) continue;
+      if (aNode.isFloating || bNode.isFloating || aNode.isPopover || bNode.isPopover) continue;
+      if (!aNode.parentId || aNode.parentId !== bNode.parentId) continue;
+      if (!aNode.rect || !bNode.rect || aNode.rect.w <= 0 || aNode.rect.h <= 0 || bNode.rect.w <= 0 || bNode.rect.h <= 0) {
+        continue;
+      }
+      let list = siblingGroups.get(aNode.parentId);
+      if (!list) {
+        list = [];
+        siblingGroups.set(aNode.parentId, list);
+      }
+      list.push({ id, before: bNode, after: aNode });
+    }
+
+    const checkGap = isRuleEnabled('GAP_COLLAPSE', opts.rules);
+    const checkAlign = isRuleEnabled('ALIGNMENT_DRIFT', opts.rules);
+
+    if (checkGap || checkAlign) {
+      for (const group of siblingGroups.values()) {
+        if (group.length < 2) continue;
+        group.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+        for (let i = 0; i < group.length; i++) {
+          const itemA = group[i];
+          const ab = itemA.before.rect;
+          const aa = itemA.after.rect;
+
+          for (let j = i + 1; j < group.length; j++) {
+            const itemB = group[j];
+            const bb = itemB.before.rect;
+            const ba = itemB.after.rect;
+
+            const gapXBefore = edgeGap(ab.x, ab.x + ab.w, bb.x, bb.x + bb.w);
+            const gapYBefore = edgeGap(ab.y, ab.y + ab.h, bb.y, bb.y + bb.h);
+            const perpYRatio = intervalOverlap(ab.y, ab.y + ab.h, bb.y, bb.y + bb.h) / Math.max(1, Math.min(ab.h, bb.h));
+            const perpXRatio = intervalOverlap(ab.x, ab.x + ab.w, bb.x, bb.x + bb.w) / Math.max(1, Math.min(ab.w, bb.w));
+
+            // 2. GAP_COLLAPSE
+            if (checkGap) {
+              // Horizontal neighbor gap
+              if (
+                gapXBefore >= opts.gapMinBeforePx &&
+                gapXBefore <= opts.proximityMaxPx &&
+                perpYRatio >= opts.perpOverlapMin
+              ) {
+                const gapXAfter = edgeGap(aa.x, aa.x + aa.w, ba.x, ba.x + ba.w);
+                const dropPx = gapXBefore - gapXAfter;
+                const collapsed =
+                  gapXAfter >= 0 &&
+                  (gapXAfter < opts.minGapPx ||
+                    (dropPx > opts.noiseFloorPx && gapXAfter <= gapXBefore * (1 - opts.gapCollapseRatio)));
+                if (collapsed) {
+                  findings.push({
+                    kind: 'GAP_COLLAPSE',
+                    severity: 'error',
+                    viewportId: vpId,
+                    nodeId: itemA.id,
+                    secondaryNodeId: itemB.id,
+                    message: `Horizontal gap between ${itemA.id} and ${itemB.id} collapsed from ${roundPx(gapXBefore)}px to ${roundPx(gapXAfter)}px`,
+                    metrics: {
+                      axis: 'x',
+                      beforeGapPx: roundPx(gapXBefore),
+                      afterGapPx: roundPx(gapXAfter),
+                      dropPx: roundPx(dropPx),
+                    },
+                  });
+                }
+              }
+
+              // Vertical neighbor gap
+              if (
+                gapYBefore >= opts.gapMinBeforePx &&
+                gapYBefore <= opts.proximityMaxPx &&
+                perpXRatio >= opts.perpOverlapMin
+              ) {
+                const gapYAfter = edgeGap(aa.y, aa.y + aa.h, ba.y, ba.y + ba.h);
+                const dropPx = gapYBefore - gapYAfter;
+                const collapsed =
+                  gapYAfter >= 0 &&
+                  (gapYAfter < opts.minGapPx ||
+                    (dropPx > opts.noiseFloorPx && gapYAfter <= gapYBefore * (1 - opts.gapCollapseRatio)));
+                if (collapsed) {
+                  findings.push({
+                    kind: 'GAP_COLLAPSE',
+                    severity: 'error',
+                    viewportId: vpId,
+                    nodeId: itemA.id,
+                    secondaryNodeId: itemB.id,
+                    message: `Vertical gap between ${itemA.id} and ${itemB.id} collapsed from ${roundPx(gapYBefore)}px to ${roundPx(gapYAfter)}px`,
+                    metrics: {
+                      axis: 'y',
+                      beforeGapPx: roundPx(gapYBefore),
+                      afterGapPx: roundPx(gapYAfter),
+                      dropPx: roundPx(dropPx),
+                    },
+                  });
+                }
+              }
+            }
+
+            // 3. ALIGNMENT_DRIFT (Intentional vs. Coincidental Alignment Filter)
+            if (checkAlign) {
+              const distBefore = Math.hypot(Math.max(0, gapXBefore), Math.max(0, gapYBefore));
+              if (distBefore <= opts.alignMaxDistPx && distBefore <= opts.proximityMaxPx) {
+                let worstDrift = null;
+
+                // Vertically adjacent siblings: check left & right edge alignment
+                if (perpXRatio >= opts.perpOverlapMin) {
+                  const edges = [
+                    { name: 'left', bDelta: Math.abs(ab.x - bb.x), aDelta: Math.abs(aa.x - ba.x) },
+                    {
+                      name: 'right',
+                      bDelta: Math.abs((ab.x + ab.w) - (bb.x + bb.w)),
+                      aDelta: Math.abs((aa.x + aa.w) - (ba.x + ba.w)),
+                    },
+                  ];
+                  for (const e of edges) {
+                    const drift = e.aDelta - e.bDelta;
+                    if (e.bDelta <= opts.alignBeforeTolPx && e.aDelta > opts.noiseFloorPx && drift > opts.noiseFloorPx) {
+                      if (!worstDrift || drift > worstDrift.drift) {
+                        worstDrift = { edge: e.name, beforeDeltaPx: e.bDelta, afterDeltaPx: e.aDelta, drift };
+                      }
+                    }
+                  }
+                }
+
+                // Horizontally adjacent siblings: check top & bottom edge alignment
+                if (perpYRatio >= opts.perpOverlapMin) {
+                  const edges = [
+                    { name: 'top', bDelta: Math.abs(ab.y - bb.y), aDelta: Math.abs(aa.y - ba.y) },
+                    {
+                      name: 'bottom',
+                      bDelta: Math.abs((ab.y + ab.h) - (bb.y + bb.h)),
+                      aDelta: Math.abs((aa.y + aa.h) - (ba.y + ba.h)),
+                    },
+                  ];
+                  for (const e of edges) {
+                    const drift = e.aDelta - e.bDelta;
+                    if (e.bDelta <= opts.alignBeforeTolPx && e.aDelta > opts.noiseFloorPx && drift > opts.noiseFloorPx) {
+                      if (!worstDrift || drift > worstDrift.drift) {
+                        worstDrift = { edge: e.name, beforeDeltaPx: e.bDelta, afterDeltaPx: e.aDelta, drift };
+                      }
+                    }
+                  }
+                }
+
+                if (worstDrift) {
+                  findings.push({
+                    kind: 'ALIGNMENT_DRIFT',
+                    severity: 'error',
+                    viewportId: vpId,
+                    nodeId: itemA.id,
+                    secondaryNodeId: itemB.id,
+                    message: `${worstDrift.edge} alignment between ${itemA.id} and ${itemB.id} drifted by ${roundPx(worstDrift.drift)}px (${roundPx(worstDrift.beforeDeltaPx)}px -> ${roundPx(worstDrift.afterDeltaPx)}px)`,
+                    metrics: {
+                      edge: worstDrift.edge,
+                      beforeDeltaPx: roundPx(worstDrift.beforeDeltaPx),
+                      afterDeltaPx: roundPx(worstDrift.afterDeltaPx),
+                      driftPx: roundPx(worstDrift.drift),
+                    },
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 4. CONTAINER_CLIP (NEW clip in after)
+    if (isRuleEnabled('CONTAINER_CLIP', opts.rules)) {
+      const beforePop = detectPopoverClips(beforeSnap, checkOpts);
+      const afterPop = detectPopoverClips(afterSnap, checkOpts);
+      const beforeClips = new Set(
+        detectContainerClips(beforeSnap, { ...checkOpts, popoverClippingAncestors: beforePop.clippingAncestorIds })
+          .map((h) => `${h.node.id}\0${h.child ? h.child.id : ''}`),
+      );
+      for (const h of detectContainerClips(afterSnap, {
+        ...checkOpts,
+        popoverClippingAncestors: afterPop.clippingAncestorIds,
+      })) {
+        const key = `${h.node.id}\0${h.child ? h.child.id : ''}`;
+        if (!beforeClips.has(key)) {
+          findings.push({
+            kind: 'CONTAINER_CLIP',
+            severity: 'error',
+            viewportId: vpId,
+            nodeId: h.node.id,
+            ...(h.child ? { secondaryNodeId: h.child.id } : {}),
+            message: h.child
+              ? `New container clip: ${h.node.id} clips ${h.child.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`
+              : `New container clip on ${h.node.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`,
+            metrics: {
+              clipXPx: h.clipXPx,
+              clipYPx: h.clipYPx,
+              reason: h.reason,
+            },
+          });
+        }
+      }
+    }
+
+    // 5. GRID_ROW_CRUSH (NEW grid track crush in after)
+    if (isRuleEnabled('GRID_ROW_CRUSH', opts.rules)) {
+      const beforeCrushes = new Set(detectGridRowCrushes(beforeSnap, checkOpts).map((h) => h.node.id));
+      for (const h of detectGridRowCrushes(afterSnap, checkOpts)) {
+        if (!beforeCrushes.has(h.node.id)) {
+          findings.push({
+            kind: 'GRID_ROW_CRUSH',
+            severity: 'error',
+            viewportId: vpId,
+            nodeId: h.node.id,
+            message: `New grid row crush: ${h.node.id} exceeds ${h.trackPx}px track by ${h.excessPx}px`,
+            metrics: {
+              trackPx: h.trackPx,
+              actualHeightPx: h.actualHeightPx,
+              scrollHeightPx: h.scrollHeightPx,
+              excessPx: h.excessPx,
+            },
+          });
+        }
+      }
+    }
+
+    // 6. PEER_ASYMMETRY (NEW peer height divergence in after)
+    if (isRuleEnabled('PEER_ASYMMETRY', opts.rules)) {
+      const beforeAsym = new Set(
+        detectPeerAsymmetries(beforeSnap, checkOpts).map((h) => `${h.peerGroup}\0${pairKey(h.maxItem.id, h.minItem.id)}`),
+      );
+      for (const h of detectPeerAsymmetries(afterSnap, checkOpts)) {
+        const key = `${h.peerGroup}\0${pairKey(h.maxItem.id, h.minItem.id)}`;
+        if (!beforeAsym.has(key)) {
+          findings.push({
+            kind: 'PEER_ASYMMETRY',
+            severity: 'error',
+            viewportId: vpId,
+            nodeId: h.maxItem.id,
+            secondaryNodeId: h.minItem.id,
+            message: `New peer asymmetry: ${h.maxItem.id} (${h.maxHeightPx}px) vs ${h.minItem.id} (${h.minHeightPx}px), delta ${h.deltaPx}px`,
+            metrics: {
+              peerGroup: h.peerGroup,
+              maxHeightPx: h.maxHeightPx,
+              minHeightPx: h.minHeightPx,
+              deltaPx: h.deltaPx,
+            },
+          });
+        }
+      }
+    }
+
+    // 7. BREAKPOINT_OVERFLOW (NEW horizontal overflow in after)
+    if (isRuleEnabled('BREAKPOINT_OVERFLOW', opts.rules)) {
+      const beforeOverflows = new Set(detectHorizontalOverflows(beforeSnap, checkOpts).map((h) => h.node.id));
+      for (const h of detectHorizontalOverflows(afterSnap, checkOpts)) {
+        if (!beforeOverflows.has(h.node.id)) {
+          findings.push({
+            kind: 'BREAKPOINT_OVERFLOW',
+            severity: 'error',
+            viewportId: vpId,
+            nodeId: h.node.id,
+            message: `New horizontal overflow on ${h.node.id} at ${vpId} (right ${h.overflowRightPx}px, left ${h.overflowLeftPx}px)`,
+            metrics: {
+              overflowRightPx: h.overflowRightPx,
+              overflowLeftPx: h.overflowLeftPx,
+              nodeRightPx: h.nodeRightPx,
+              nodeLeftPx: h.nodeLeftPx,
+              viewportWidthPx: h.viewportWidthPx,
+            },
+          });
+        }
+      }
+    }
+  }
+
+  sortFindings(findings);
+  const errorCount = findings.filter((f) => f.severity === 'error').length;
+  return {
+    ok: errorCount === 0,
+    mode: 'diff',
+    durationMs: roundPx(performance.now() - t0),
+    viewportsChecked,
+    findings,
+  };
+}

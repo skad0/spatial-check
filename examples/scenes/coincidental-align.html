@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coincidental Alignment Negative Case (VC-11)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; color: #111827; min-height: 760px; display: flex; flex-direction: column; justify-content: space-between; }
+    header { padding: 20px 48px; background: #fff; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-weight: 700; font-size: 18px; }
+    main { padding: 40px 48px; flex: 1; }
+    footer { padding: 20px 48px; border-top: 1px solid #e5e7eb; background: #f9fafb; font-size: 14px; color: #4b5563; }
+    body.shifted header { padding-left: 84px; }
+  </style>
+</head>
+<body>
+  <header data-testid="header">
+    <div class="logo" data-testid="header-logo">Acme Brand</div>
+    <button id="shift-header" data-testid="shift-header" onclick="document.body.classList.toggle('shifted')">Shift header</button>
+  </header>
+  <main data-testid="main">
+    <p data-testid="main-copy">Header logo and footer text both happen to sit at x=48px, in unrelated sections far apart.</p>
+  </main>
+  <footer data-testid="footer">
+    <p data-testid="footer-text">Copyright Acme Brand</p>
+  </footer>
+</body>
+</html>

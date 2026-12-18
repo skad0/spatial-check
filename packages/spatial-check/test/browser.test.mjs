@@ -1,0 +1,358 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import {
+  auditPage,
+  capture,
+  diff,
+  launchChromium,
+  runJourney,
+  spatialMatchers,
+} from '../src/playwright.mjs';
+import { saveRecording } from '../src/recordings.mjs';
+
+const execFileAsync = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkgRoot = path.resolve(__dirname, '..');
+const scenesDir = path.resolve(pkgRoot, '../../examples/scenes');
+const cliPath = path.join(pkgRoot, 'src/cli.mjs');
+const mcpPath = path.join(pkgRoot, 'src/mcp.mjs');
+
+let server;
+let baseUrl;
+let browser;
+let page;
+
+before(async () => {
+  server = http.createServer((req, res) => {
+    const reqPath = (req.url || '/').split('?')[0];
+    const safeName = path.basename(reqPath);
+    const full = path.join(scenesDir, safeName);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    fs.createReadStream(full).pipe(res);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  browser = await launchChromium();
+  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+});
+
+after(async () => {
+  if (browser) await browser.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', () => {
+  it('clean.html produces 0 findings across 1280 / 768 / 390 and measures CDP latency', async () => {
+    await page.goto(`${baseUrl}/clean.html`, { waitUntil: 'load' });
+    // Warm up once, then measure 3-viewport CDP capture
+    await capture(page, { viewports: [1280, 768, 390] });
+
+    const t0 = performance.now();
+    const snapshots = await capture(page, { viewports: [1280, 768, 390] });
+    const elapsedMs = performance.now() - t0;
+    const perVpMs = Math.round((elapsedMs / snapshots.length) * 100) / 100;
+    console.log(
+      `[benchmark] CDP capture 3 viewports (1280, 768, 390): ${Math.round(elapsedMs * 100) / 100}ms total (${perVpMs}ms/viewport, ${snapshots[0].nodes.length} nodes)`,
+    );
+
+    assert.equal(snapshots.length, 3);
+    assert.deepEqual(
+      snapshots.map((s) => s.viewportWidthPx),
+      [1280, 768, 390],
+    );
+
+    const report = await auditPage(page, { viewports: [1280, 768, 390] });
+    const tProbe0 = performance.now();
+    await page.evaluate(
+      (fnSrc) => (0, eval)(`(${fnSrc})`)({ viewportId: 'bench-1280' }),
+      (await import('../src/probe.mjs')).captureDomSnapshot.toString(),
+    );
+    const probeMs = Math.round((performance.now() - tProbe0) * 100) / 100;
+    const { audit } = await import('../src/index.mjs');
+    const engineReport = audit(snapshots);
+    console.log(
+      `[benchmark] Single-viewport DOM probe: ${probeMs}ms | Pure JS audit (3 viewports): ${engineReport.durationMs}ms`,
+    );
+    assert.equal(report.ok, true, `Expected clean.html to pass, got: ${JSON.stringify(report.findings)}`);
+    assert.equal(report.findings.length, 0);
+
+    const matcherRes = await spatialMatchers.toPassSpatialAudit(page, { viewports: [1280, 768, 390] });
+    assert.equal(matcherRes.pass, true);
+  });
+
+  it('mobile-overflow.html catches HORIZONTAL_OVERFLOW on 390px and passes 1280px', async () => {
+    await page.goto(`${baseUrl}/mobile-overflow.html`, { waitUntil: 'load' });
+    const report = await auditPage(page, { viewports: [1280, 390] });
+    assert.equal(report.ok, false);
+    assert.equal(report.findings.filter((f) => f.viewportId === 'desktop-1280').length, 0);
+    const mobileHits = report.findings.filter((f) => f.viewportId === 'mobile-390');
+    assert.ok(mobileHits.some((f) => f.kind === 'HORIZONTAL_OVERFLOW' && f.nodeId === '[data-testid="wide-cta"]'));
+  });
+
+  it('popover-clip.html catches POPOVER_CLIP (VIS-01 class)', async () => {
+    await page.goto(`${baseUrl}/popover-clip.html`, { waitUntil: 'load' });
+    const report = await auditPage(page, { viewports: [1280, 390] });
+    assert.equal(report.ok, false);
+    assert.ok(
+      report.findings.some(
+        (f) =>
+          f.kind === 'POPOVER_CLIP' &&
+          f.nodeId === '[data-testid="actions-menu"]' &&
+          f.secondaryNodeId === '[data-testid="clipped-header"]',
+      ),
+      `Expected POPOVER_CLIP on actions-menu, got: ${JSON.stringify(report.findings)}`,
+    );
+  });
+
+  it('toolbar-clip.html catches CONTAINER_CLIP', async () => {
+    await page.goto(`${baseUrl}/toolbar-clip.html`, { waitUntil: 'load' });
+    const report = await auditPage(page, { viewports: [1280] });
+    assert.equal(report.ok, false);
+    assert.ok(
+      report.findings.some(
+        (f) => f.kind === 'CONTAINER_CLIP' && f.nodeId === '[data-testid="editor-toolbar"]',
+      ),
+      `Expected CONTAINER_CLIP on editor-toolbar, got: ${JSON.stringify(report.findings)}`,
+    );
+  });
+
+  it('sibling-overlap.html catches UNINTENDED_OVERLAP', async () => {
+    await page.goto(`${baseUrl}/sibling-overlap.html`, { waitUntil: 'load' });
+    const report = await auditPage(page, { viewports: [1280, 390] });
+    assert.equal(report.ok, false);
+    assert.ok(
+      report.findings.some((f) => f.kind === 'UNINTENDED_OVERLAP'),
+      `Expected UNINTENDED_OVERLAP, got: ${JSON.stringify(report.findings)}`,
+    );
+  });
+
+  it('grid-crush.html catches GRID_ROW_CRUSH', async () => {
+    await page.goto(`${baseUrl}/grid-crush.html`, { waitUntil: 'load' });
+    const report = await auditPage(page, { viewports: [1280] });
+    assert.equal(report.ok, false);
+    assert.ok(
+      report.findings.some(
+        (f) => f.kind === 'GRID_ROW_CRUSH' && f.nodeId === '[data-testid="crushed-heading"]',
+      ),
+      `Expected GRID_ROW_CRUSH on crushed-heading, got: ${JSON.stringify(report.findings)}`,
+    );
+  });
+
+  it('coincidental-align.html produces 0 findings on audit & 0 ALIGNMENT_DRIFT on diff after shifting header', async () => {
+    await page.goto(`${baseUrl}/coincidental-align.html`, { waitUntil: 'load' });
+    const beforeAudit = await auditPage(page, { viewports: [1280] });
+    assert.equal(beforeAudit.ok, true, `Expected clean audit, got: ${JSON.stringify(beforeAudit.findings)}`);
+
+    const beforeSnaps = await capture(page, { viewports: [1280] });
+    await page.click('#shift-header');
+    const afterSnaps = await capture(page, { viewports: [1280] });
+
+    const diffReport = diff(beforeSnaps, afterSnaps);
+    assert.equal(diffReport.ok, true, `Expected 0 diff findings, got: ${JSON.stringify(diffReport.findings)}`);
+    assert.equal(diffReport.findings.length, 0);
+
+    const matcherRes = spatialMatchers.toHaveNoSpatialRegressions(diffReport);
+    assert.equal(matcherRes.pass, true);
+  });
+
+  it('journey.html runs multi-step runJourney: clean idle -> POPOVER_CLIP -> fixed clean', async () => {
+    await page.goto(`${baseUrl}/journey.html`, { waitUntil: 'load' });
+    const journey = await runJourney(page, {
+      viewports: [1280, 390],
+      steps: [
+        { name: 'idle' },
+        { name: 'open-broken-menu', act: () => page.click('[data-testid="open-broken-menu"]') },
+        { name: 'fix-menu', act: () => page.click('[data-testid="fix-menu"]') },
+      ],
+    });
+
+    assert.equal(journey.steps.length, 3);
+    assert.equal(journey.steps[0].ok, true, `idle should pass: ${JSON.stringify(journey.steps[0].audit.findings)}`);
+    assert.equal(journey.steps[1].ok, false);
+    assert.ok(journey.steps[1].audit.findings.some((f) => f.kind === 'POPOVER_CLIP'));
+    assert.equal(journey.steps[2].ok, true, `fix-menu should pass: ${JSON.stringify(journey.steps[2].audit.findings)}`);
+    assert.equal(journey.ok, false);
+    assert.equal(spatialMatchers.toPassAllSteps(journey).pass, false);
+
+    // Clean 2-step journey passes toPassAllSteps
+    await page.goto(`${baseUrl}/journey.html`, { waitUntil: 'load' });
+    const cleanJourney = await runJourney(page, {
+      viewports: [1280, 390],
+      steps: [
+        { name: 'idle' },
+        { name: 'fix-menu', act: () => page.click('[data-testid="fix-menu"]') },
+      ],
+    });
+    assert.equal(cleanJourney.ok, true);
+    assert.equal(spatialMatchers.toPassAllSteps(cleanJourney).pass, true);
+  });
+});
+
+describe('CLI (cli.mjs) & Stdio MCP Server (mcp.mjs) E2E', () => {
+  it('CLI audit, diff, and replay commands work end-to-end', async () => {
+    // 1. CLI audit clean.html -> exit 0
+    const cleanOut = await execFileAsync(process.execPath, [
+      cliPath,
+      'audit',
+      `${baseUrl}/clean.html`,
+      '--viewports',
+      '1280,390',
+      '--json',
+    ]);
+    const cleanReport = JSON.parse(cleanOut.stdout);
+    assert.equal(cleanReport.ok, true);
+    assert.equal(cleanReport.findings.length, 0);
+
+    // 2. CLI audit popover-clip.html -> exit 1 with POPOVER_CLIP
+    let failedCode = 0;
+    let failedStdout = '';
+    try {
+      await execFileAsync(process.execPath, [
+        cliPath,
+        'audit',
+        `${baseUrl}/popover-clip.html`,
+        '--viewports',
+        '1280',
+        '--json',
+      ]);
+    } catch (err) {
+      failedCode = err.code;
+      failedStdout = err.stdout;
+    }
+    assert.equal(failedCode, 1);
+    const brokenReport = JSON.parse(failedStdout);
+    assert.ok(brokenReport.findings.some((f) => f.kind === 'POPOVER_CLIP'));
+
+    // 3. CLI diff & replay
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-cli-'));
+    try {
+      await page.goto(`${baseUrl}/coincidental-align.html`, { waitUntil: 'load' });
+      const bSnaps = await capture(page, { viewports: [1280] });
+      await page.click('#shift-header');
+      const aSnaps = await capture(page, { viewports: [1280] });
+
+      const bPath = path.join(tmpDir, 'before.json');
+      const aPath = path.join(tmpDir, 'after.json');
+      fs.writeFileSync(bPath, JSON.stringify(bSnaps));
+      fs.writeFileSync(aPath, JSON.stringify(aSnaps));
+
+      const diffOut = await execFileAsync(process.execPath, [cliPath, 'diff', bPath, aPath, '--json']);
+      const diffJson = JSON.parse(diffOut.stdout);
+      assert.equal(diffJson.ok, true);
+
+      const recDir = path.join(tmpDir, 'rec');
+      saveRecording(recDir, { name: 'cli-rec', steps: [{ name: 'clean', snapshots: bSnaps }] });
+      const replayOut = await execFileAsync(process.execPath, [cliPath, 'replay', recDir, '--json']);
+      const replayJson = JSON.parse(replayOut.stdout);
+      assert.equal(replayJson.ok, true);
+      assert.equal(replayJson.verifiedBlobs, 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('MCP server completes stdio JSON-RPC handshake and executes spatial_audit & spatial_diff', async () => {
+    const child = spawn(process.execPath, [mcpPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const rl = readline.createInterface({ input: child.stdout });
+    const pending = [];
+    rl.on('line', (line) => {
+      const next = pending.shift();
+      if (next) next(JSON.parse(line));
+    });
+
+    const sendRpc = (msg) => {
+      const p = new Promise((resolve) => pending.push(resolve));
+      child.stdin.write(JSON.stringify(msg) + '\n');
+      return p;
+    };
+
+    try {
+      const init = await sendRpc({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0.1' } },
+      });
+      assert.equal(init.result.serverInfo.name, 'spatial-check');
+
+      const tools = await sendRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+      assert.deepEqual(
+        tools.result.tools.map((t) => t.name),
+        ['spatial_audit', 'spatial_diff'],
+      );
+
+      const t0 = performance.now();
+      const auditCall = await sendRpc({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'spatial_audit',
+          arguments: { url: `${baseUrl}/popover-clip.html`, viewports: [1280] },
+        },
+      });
+      const firstCallMs = Math.round(performance.now() - t0);
+      assert.equal(auditCall.result.isError, false);
+      const auditPayload = JSON.parse(auditCall.result.content[0].text);
+      assert.equal(auditPayload.ok, false);
+      assert.ok(auditPayload.findings.some((f) => f.k === 'POPOVER_CLIP'));
+
+      // Warm second call reuses headless browser + page
+      const t1 = performance.now();
+      const warmCall = await sendRpc({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'spatial_audit',
+          arguments: { url: `${baseUrl}/clean.html`, viewports: [1280, 390] },
+        },
+      });
+      const warmCallMs = Math.round(performance.now() - t1);
+      console.log(`[benchmark] MCP spatial_audit cold=${firstCallMs}ms, warm=${warmCallMs}ms`);
+      assert.equal(warmCall.result.isError, false);
+      const warmPayload = JSON.parse(warmCall.result.content[0].text);
+      assert.equal(warmPayload.ok, true);
+
+      // spatial_diff over live URL with afterAction
+      const diffCall = await sendRpc({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: {
+          name: 'spatial_diff',
+          arguments: {
+            url: `${baseUrl}/coincidental-align.html`,
+            viewports: [1280],
+            afterAction: '#shift-header',
+          },
+        },
+      });
+      assert.equal(diffCall.result.isError, false);
+      const diffPayload = JSON.parse(diffCall.result.content[0].text);
+      assert.equal(diffPayload.ok, true);
+      assert.equal(diffPayload.total, 0);
+    } finally {
+      rl.close();
+      child.stdin.end();
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
+  });
+});

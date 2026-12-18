@@ -1,0 +1,52 @@
+{
+  "name": "spatial-check",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Geometry-first visual verification for any web or desktop UI — ESLint for live rendered layout.",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "bin": {
+    "spatial-check": "./src/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.mjs"
+    },
+    "./probe": {
+      "types": "./types/index.d.ts",
+      "import": "./src/probe.mjs"
+    },
+    "./playwright": {
+      "types": "./types/index.d.ts",
+      "import": "./src/playwright.mjs"
+    },
+    "./cli": {
+      "types": "./types/index.d.ts",
+      "import": "./src/cli.mjs"
+    },
+    "./mcp": {
+      "types": "./types/index.d.ts",
+      "import": "./src/mcp.mjs"
+    },
+    "./types": {
+      "types": "./types/index.d.ts"
+    }
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "test": "node --test test/unit.test.mjs test/browser.test.mjs",
+    "test:unit": "node --test test/unit.test.mjs",
+    "test:browser": "node --test test/browser.test.mjs"
+  }
+}

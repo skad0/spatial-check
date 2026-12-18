@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Popover Clip Scene (VIS-01)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; padding: 24px; background: #f3f4f6; }
+    /* Bug: overflow: hidden clips the open dropdown menu below the card header */
+    .card-header {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 320px;
+      height: 52px;
+      padding: 8px 14px;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .menu-btn { padding: 6px 12px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; }
+    .dropdown {
+      position: absolute;
+      top: 44px;
+      right: 12px;
+      width: 180px;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    }
+    .dropdown button { text-align: left; padding: 8px 10px; border: none; background: transparent; }
+  </style>
+</head>
+<body>
+  <section class="card-header" data-testid="clipped-header">
+    <span data-testid="card-title">Invoice #1042</span>
+    <button class="menu-btn" data-testid="more-btn">Actions</button>
+    <div class="dropdown" role="menu" data-testid="actions-menu">
+      <button role="menuitem" data-testid="menu-edit">Edit invoice</button>
+      <button role="menuitem" data-testid="menu-dup">Duplicate</button>
+      <button role="menuitem" data-testid="menu-del">Delete</button>
+    </div>
+  </section>
+</body>
+</html>
