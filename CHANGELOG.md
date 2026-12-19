@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-19
+
+### Changed
+- docs,fix: update install/usage guides for @spatial-check/*, fix npx CLI symlinks and TS declarations (7b44b50)
+- **packages:** scope flagship package as @spatial-check/core so all 6 npm packages share @spatial-check (d29cf3a)
+- **packages:** scope stateflow and driver packages under @spatial-check & make npm publish idempotent (05d1f1c)
+
 ## [0.1.1] - 2026-12-19
 
 ### Added
@@ -45,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLIs (`spatial-check`, `stateflow`) and stdio JSON-RPC 2.0 MCP servers for AI coding agents (`spatial_audit`, `spatial_diff`, `stateflow_validate`, `stateflow_graph`, `stateflow_run`).
 - Concise `.ui` spec language reference (`docs/SPEC_LANGUAGE.md`), 1-prompt AI agent setup guide (`docs/AGENT_SETUP_PROMPT.md`), and extended multi-state examples (`examples/`).
 
-[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/skad0/spatial-check/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/skad0/spatial-check/releases/tag/v0.1.1
 [0.1.0]: https://github.com/skad0/spatial-check/releases/tag/v0.1.0

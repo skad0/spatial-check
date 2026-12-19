@@ -1,6 +1,6 @@
 {
   "name": "@spatial-check/driver-web",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Web & Electron/Tauri Playwright+CDP AppDriver for Stateflow (tier2-full-layout).",
   "license": "MIT",
@@ -28,8 +28,8 @@
     ".": "./src/index.mjs"
   },
   "dependencies": {
-    "@spatial-check/core": "^0.1.1",
-    "@spatial-check/stateflow": "^0.1.1"
+    "@spatial-check/core": "^0.1.2",
+    "@spatial-check/stateflow": "^0.1.2"
   },
   "peerDependencies": {
     "playwright": ">=1.40.0"
