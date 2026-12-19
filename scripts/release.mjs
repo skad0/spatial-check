@@ -227,7 +227,19 @@ function publishRegistries({ doNpm, doCrates, dryRun, cargoBin }) {
     syncPackageMetaFiles();
     try {
       for (const rel of NPM_PACKAGES) {
-        console.log(`  ${dryRun ? 'dry-run' : 'publishing'} ${rel}...`);
+        const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, rel, 'package.json'), 'utf8'));
+        let alreadyPublished = false;
+        try {
+          const existing = run('npm', ['view', `${pkg.name}@${pkg.version}`, 'version']).trim();
+          alreadyPublished = existing === pkg.version;
+        } catch {
+          alreadyPublished = false;
+        }
+        if (alreadyPublished) {
+          console.log(`  skipping ${pkg.name}@${pkg.version} (already published on npm)`);
+          continue;
+        }
+        console.log(`  ${dryRun ? 'dry-run' : 'publishing'} ${pkg.name}@${pkg.version}...`);
         const pubArgs = ['publish', '--access', 'public', ...(dryRun ? ['--dry-run'] : [])];
         run('npm', pubArgs, { cwd: path.join(ROOT, rel), stdio: 'inherit' });
       }

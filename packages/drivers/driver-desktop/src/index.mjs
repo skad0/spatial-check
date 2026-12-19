@@ -3,7 +3,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { TIER1_AUDIT_RULES } from 'stateflow/driver';
+import { TIER1_AUDIT_RULES } from '@spatial-check/stateflow/driver';
 import { macosAxToSpatial, windowsUiaToSpatial } from './ax-mapper.mjs';
 
 const execFileAsync = promisify(execFile);

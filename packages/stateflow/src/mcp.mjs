@@ -76,7 +76,7 @@ export function createStateflowMcpHandler(options = {}) {
   const driverFactory =
     options.createDriver ||
     (async (cfg) => {
-      const { createWebDriver } = await import('@stateflow/driver-web');
+      const { createWebDriver } = await import('@spatial-check/driver-web');
       return createWebDriver(cfg);
     });
 

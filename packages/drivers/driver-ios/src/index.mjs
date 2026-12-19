@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import { TIER1_AUDIT_RULES, TIER2_AUDIT_RULES } from 'stateflow/driver';
+import { TIER1_AUDIT_RULES, TIER2_AUDIT_RULES } from '@spatial-check/stateflow/driver';
 import { iosTreeToSpatial } from './wda-mapper.mjs';
 
 const execFileAsync = promisify(execFile);

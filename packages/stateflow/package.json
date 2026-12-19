@@ -1,5 +1,5 @@
 {
-  "name": "stateflow",
+  "name": "@spatial-check/stateflow",
   "version": "0.1.1",
   "type": "module",
   "description": "Declarative .ui Stateflow DSL, graph test planners, capability-tiered AppDriver runner, CLI & MCP built on spatial-check.",
@@ -45,10 +45,10 @@
     "spatial-check": "^0.1.1"
   },
   "peerDependencies": {
-    "@stateflow/driver-web": "^0.1.1"
+    "@spatial-check/driver-web": "^0.1.1"
   },
   "peerDependenciesMeta": {
-    "@stateflow/driver-web": {
+    "@spatial-check/driver-web": {
       "optional": true
     }
   },

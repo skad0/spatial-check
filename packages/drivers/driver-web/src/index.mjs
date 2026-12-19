@@ -2,7 +2,7 @@
 // Supports managed headless Chromium, injected Playwright Page, or Electron/Tauri connectOverCDP.
 
 import { capture, launchChromium, loadPlaywright } from 'spatial-check/playwright';
-import { TIER2_AUDIT_RULES } from 'stateflow/driver';
+import { TIER2_AUDIT_RULES } from '@spatial-check/stateflow/driver';
 
 /**
  * Self-contained in-page semantic/ARIA tree observer (zero external closures).

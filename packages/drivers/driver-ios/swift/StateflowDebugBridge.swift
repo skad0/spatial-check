@@ -1,4 +1,4 @@
-// Reference #if DEBUG Swift Tier-2 UIWindow Inspector for Stateflow (@stateflow/driver-ios).
+// Reference #if DEBUG Swift Tier-2 UIWindow Inspector for Stateflow (@spatial-check/driver-ios).
 // Drop into a Simulator/Debug build to expose exact `clipsToBounds`, `UIScrollView.contentSize`,
 // and `UILabel.sizeThatFits()` truncation metrics on http://127.0.0.1:8101/spatial-tree in < 5ms.
 

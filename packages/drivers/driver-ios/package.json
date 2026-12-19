@@ -1,5 +1,5 @@
 {
-  "name": "@stateflow/driver-ios",
+  "name": "@spatial-check/driver-ios",
   "version": "0.1.1",
   "type": "module",
   "description": "iOS WebDriverAgent (XCTest) AppDriver (tier1-bounds + optional Swift #if DEBUG UIWindow Tier-2 hook) for Stateflow.",
@@ -30,7 +30,7 @@
     "./wda-mapper": "./src/wda-mapper.mjs"
   },
   "dependencies": {
-    "stateflow": "^0.1.1"
+    "@spatial-check/stateflow": "^0.1.1"
   },
   "engines": {
     "node": ">=20.0.0"

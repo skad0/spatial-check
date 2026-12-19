@@ -79,7 +79,7 @@ const TIER2_SWIFT_TREE = {
   ],
 };
 
-describe('@stateflow/driver-ios — WDA Mapper, Swift Tier-2 Hook & AppDriver', () => {
+describe('@spatial-check/driver-ios — WDA Mapper, Swift Tier-2 Hook & AppDriver', () => {
   it('maps Tier-2 Swift UIWindow JSON and detects truncated UILabel (CONTAINER_CLIP), POPOVER_CLIP, TARGET_TOO_SMALL & FORBIDDEN_TEXT', () => {
     const { snapshot } = iosTreeToSpatial(TIER2_SWIFT_TREE, { bundleId: 'com.shop.ios' });
     assert.equal(snapshot.viewportWidthPx, 390);

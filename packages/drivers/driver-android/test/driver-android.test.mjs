@@ -47,7 +47,7 @@ const BUGGY_ANDROID_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes'
   </node>
 </hierarchy>`;
 
-describe('@stateflow/driver-android — UIAutomator2 XML Mapper & ADB AppDriver', () => {
+describe('@spatial-check/driver-android — UIAutomator2 XML Mapper & ADB AppDriver', () => {
   it('maps Android UIAutomator XML into dp SpatialSnapshot and detects overflow, overlap, tap-size, peer-asymmetry & forbidden-text', () => {
     const { snapshot } = androidXmlToSpatial(BUGGY_ANDROID_XML, {
       density: 3,

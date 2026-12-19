@@ -31,6 +31,6 @@ Set up automated geometry-first visual & state-based UI testing in this reposito
 
 Replace step 1 & 4 if targeting mobile or native desktop apps:
 
-- **Android (`@stateflow/driver-android`):** Verify `adb devices` shows an emulator/device, set `base "<scheme>://"` in `tests/ui/app.ui`, and instantiate `createAndroidDriver({ packageName: "<com.your.app>" })` (Tier-1 bounds via UIAutomator2 out of the box; pass `tier2HookUrl` for Compose/View clip internals).
-- **iOS (`@stateflow/driver-ios`):** Verify Xcode Simulator + WebDriverAgent (`http://127.0.0.1:8100`), instantiate `createIosDriver({ bundleId: "<com.your.app>" })`, and optionally drop `packages/drivers/driver-ios/swift/StateflowDebugBridge.swift` into your `#if DEBUG` target for Tier-2 `UILabel` truncation & `clipsToBounds` checks.
-- **Native Desktop (`@stateflow/driver-desktop`):** Instantiate `createDesktopDriver({ platform: "macos" | "windows", appName: "<AppName>", bridgeBin: "<ax-or-uia-bridge>" })`.
+- **Android (`@spatial-check/driver-android`):** Verify `adb devices` shows an emulator/device, set `base "<scheme>://"` in `tests/ui/app.ui`, and instantiate `createAndroidDriver({ packageName: "<com.your.app>" })` (Tier-1 bounds via UIAutomator2 out of the box; pass `tier2HookUrl` for Compose/View clip internals).
+- **iOS (`@spatial-check/driver-ios`):** Verify Xcode Simulator + WebDriverAgent (`http://127.0.0.1:8100`), instantiate `createIosDriver({ bundleId: "<com.your.app>" })`, and optionally drop `packages/drivers/driver-ios/swift/StateflowDebugBridge.swift` into your `#if DEBUG` target for Tier-2 `UILabel` truncation & `clipsToBounds` checks.
+- **Native Desktop (`@spatial-check/driver-desktop`):** Instantiate `createDesktopDriver({ platform: "macos" | "windows", appName: "<AppName>", bridgeBin: "<ax-or-uia-bridge>" })`.

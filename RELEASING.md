@@ -5,8 +5,8 @@ This repo is pre-configured to publish **6 npm packages** + **1 Rust crate** + *
 ## Packages Published (Topological Order)
 
 1. **`spatial-check`** (`packages/spatial-check` — JS engine + DOM probe + Playwright/CDP + bundled `spatial_check.wasm` + CLI + MCP)
-2. **`stateflow`** (`packages/stateflow` — `.ui` DSL parser, planners, runner, CLI + MCP)
-3. **`@stateflow/driver-web`**, **`@stateflow/driver-android`**, **`@stateflow/driver-ios`**, **`@stateflow/driver-desktop`** (`packages/drivers/*`)
+2. **`@spatial-check/stateflow`** (`packages/stateflow` — `.ui` DSL parser, planners, runner, CLI + MCP)
+3. **`@spatial-check/driver-web`**, **`@spatial-check/driver-android`**, **`@spatial-check/driver-ios`**, **`@spatial-check/driver-desktop`** (`packages/drivers/*`)
 4. **`spatial-check`** on **crates.io** (`crates/spatial-check`)
 
 ---
@@ -17,10 +17,10 @@ This repo is pre-configured to publish **6 npm packages** + **1 Rust crate** + *
 2. **Check package name availability on npm & crates.io:**
    ```sh
    npm view spatial-check version || echo "available"
-   npm view stateflow version || echo "available"
+   npm view @spatial-check/stateflow version || echo "available"
    cargo search spatial-check --limit 3
    ```
-   *(If unscoped `spatial-check` or `stateflow` is already taken on npmjs.com, create an npm org/scope such as `@your-org`, rename the packages in `packages/*/package.json` and update internal imports.)*
+   *(Ensure you own the `@spatial-check` org on npmjs.com before publishing scoped packages.)*
 3. **Add 2 GitHub Repository Secrets** (`Settings -> Secrets and variables -> Actions`):
    - `NPM_TOKEN` — npm Automation / Granular Access Token with publish permission (or configure npm Trusted Publishers via OIDC).
    - `CARGO_REGISTRY_TOKEN` — API token from `https://crates.io/settings/tokens` (`publish-new` + `publish-update`).

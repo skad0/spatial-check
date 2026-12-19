@@ -145,7 +145,7 @@ function makeFakePlaywrightPage() {
   return page;
 }
 
-describe('@stateflow/driver-web — Playwright + CDP AppDriver', () => {
+describe('@spatial-check/driver-web — Playwright + CDP AppDriver', () => {
   it('captureSemanticTree is standalone (zero closures) and traverses Shadow DOM', () => {
     const shadowBtn = {
       nodeType: 1,

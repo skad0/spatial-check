@@ -66,7 +66,7 @@ const WINDOWS_UIA_BUGGY = {
   ],
 };
 
-describe('@stateflow/driver-desktop — macOS AXUIElement & Windows UIA Adapters', () => {
+describe('@spatial-check/driver-desktop — macOS AXUIElement & Windows UIA Adapters', () => {
   it('maps macOS AXUIElement trees to window-relative coordinates and detects alignment drift in diff()', () => {
     const before = macosAxToSpatial(MACOS_WINDOW_CLEAN, { appName: 'Notes' });
     const after = macosAxToSpatial(MACOS_WINDOW_DRIFTED, { appName: 'Notes' });

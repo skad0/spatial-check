@@ -1,5 +1,5 @@
 {
-  "name": "@stateflow/driver-android",
+  "name": "@spatial-check/driver-android",
   "version": "0.1.1",
   "type": "module",
   "description": "Android ADB/UIAutomator2 AppDriver (tier1-bounds, optional Tier-2 Compose/View debug hook) for Stateflow.",
@@ -29,7 +29,7 @@
     "./xml-mapper": "./src/xml-mapper.mjs"
   },
   "dependencies": {
-    "stateflow": "^0.1.1"
+    "@spatial-check/stateflow": "^0.1.1"
   },
   "engines": {
     "node": ">=20.0.0"

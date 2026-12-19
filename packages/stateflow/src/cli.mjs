@@ -51,7 +51,7 @@ export async function runStateflowCli(argv, io = {}) {
   const driverFactory =
     io.createDriver ||
     (async (cfg) => {
-      const { createWebDriver } = await import('@stateflow/driver-web');
+      const { createWebDriver } = await import('@spatial-check/driver-web');
       return createWebDriver(cfg);
     });
   const { positional, flags } = parseStateflowFlags(argv);

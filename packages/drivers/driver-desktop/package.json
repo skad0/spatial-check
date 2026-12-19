@@ -1,5 +1,5 @@
 {
-  "name": "@stateflow/driver-desktop",
+  "name": "@spatial-check/driver-desktop",
   "version": "0.1.1",
   "type": "module",
   "description": "Native Desktop AppDriver (macOS AXUIElement & Windows UIA, tier1-bounds) for Stateflow.",
@@ -29,7 +29,7 @@
     "./ax-mapper": "./src/ax-mapper.mjs"
   },
   "dependencies": {
-    "stateflow": "^0.1.1"
+    "@spatial-check/stateflow": "^0.1.1"
   },
   "engines": {
     "node": ">=20.0.0"
