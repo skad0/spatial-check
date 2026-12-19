@@ -256,11 +256,7 @@ export async function loadPlaywright() {
     }
   }
 
-  const candidatePaths = [
-    process.env.PLAYWRIGHT_PATH,
-    '/Users/antonkr/w/origami-desktop-v2/shell/node_modules/@playwright/test',
-    '/Users/antonkr/w/origami-desktop-v2/shell/node_modules/playwright-core',
-  ].filter(Boolean);
+  const candidatePaths = [process.env.PLAYWRIGHT_PATH].filter(Boolean);
 
   for (const p of candidatePaths) {
     const entry = resolvePlaywrightEntry(p);

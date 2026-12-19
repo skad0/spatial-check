@@ -1,37 +1,43 @@
 #!/usr/bin/env node
-// Zero-dependency CLI for spatial-check: audit, diff, replay, mcp.
+// Zero-dependency CLI for spatial-check: audit, capture, record, diff, replay, mcp.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { diff } from './diff.mjs';
 import { formatCompactForAgent, formatReport } from './format.mjs';
 import { startMcpServer } from './mcp.mjs';
-import { auditPage, launchChromium } from './playwright.mjs';
-import { replayRecording } from './recordings.mjs';
+import { auditPage, capture, launchChromium } from './playwright.mjs';
+import { replayRecording, saveRecording } from './recordings.mjs';
 
 const USAGE = `spatial-check — Geometry-first visual verification
 
 Usage:
-  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact]
+  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact]
+  spatial-check capture <url> [--out <file.json>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>]
+  spatial-check record <url> --out <dir> [--name <name>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--json]
   spatial-check diff <before.json> <after.json> [--fail-on kind1,kind2] [--json|--compact]
   spatial-check replay <dir> [--json|--compact]
   spatial-check mcp
 `;
 
-function parseFlags(args) {
+const MULTI_VALUE_FLAGS = new Set(['forbidden', 'ignore']);
+const BOOLEAN_FLAGS = new Set(['json', 'compact', 'help']);
+
+export function parseFlags(args) {
   const positional = [];
   const flags = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith('--')) {
       const key = a.slice(2);
-      if (key === 'json' || key === 'compact' || key === 'help') {
+      if (BOOLEAN_FLAGS.has(key)) {
         flags[key] = true;
       } else if (i + 1 < args.length && !args[i + 1].startsWith('--')) {
         const val = args[++i];
-        if (key === 'forbidden') {
-          flags.forbidden = flags.forbidden || [];
-          flags.forbidden.push(val);
+        if (MULTI_VALUE_FLAGS.has(key)) {
+          flags[key] = flags[key] || [];
+          flags[key].push(val);
         } else {
           flags[key] = val;
         }
@@ -45,6 +51,15 @@ function parseFlags(args) {
     }
   }
   return { positional, flags };
+}
+
+function parseViewportsFlag(flagVal) {
+  return flagVal
+    ? String(flagVal)
+        .split(',')
+        .map((v) => Number(v.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : [1280, 390];
 }
 
 function shouldFail(report, failOnStr) {
@@ -68,9 +83,19 @@ function printOutput(report, flags, stdout) {
   }
 }
 
+async function openAndWait(browser, url, width, height, waitForSelector) {
+  const page = await browser.newPage({ viewport: { width: width || 1280, height } });
+  await page.goto(url, { waitUntil: 'load', timeout: 20000 });
+  if (waitForSelector && typeof page.waitForSelector === 'function') {
+    await page.waitForSelector(waitForSelector, { state: 'visible', timeout: 15000 });
+  }
+  return page;
+}
+
 export async function runCli(argv, io = {}) {
   const stdout = io.stdout || process.stdout;
   const stderr = io.stderr || process.stderr;
+  const launch = io.launchBrowser || launchChromium;
   const { positional, flags } = parseFlags(argv);
   const cmd = positional[0];
 
@@ -90,28 +115,94 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check audit requires a <url>\n');
       return 2;
     }
-    const viewports = flags.viewports
-      ? String(flags.viewports)
-          .split(',')
-          .map((v) => Number(v.trim()))
-          .filter((n) => Number.isFinite(n) && n > 0)
-      : [1280, 390];
+    const viewports = parseViewportsFlag(flags.viewports);
     const height = flags.height ? Number(flags.height) : 900;
     const minTargetPx = flags['min-target'] ? Number(flags['min-target']) : null;
     const forbiddenText = flags.forbidden || null;
+    const ignoreSelectors = flags.ignore || null;
 
-    const browser = await launchChromium();
+    const browser = await launch();
     try {
-      const page = await browser.newPage({ viewport: { width: viewports[0] || 1280, height } });
-      await page.goto(url, { waitUntil: 'load', timeout: 20000 });
+      const page = await openAndWait(browser, url, viewports[0], height, flags['wait-for']);
       const report = await auditPage(page, {
         viewports,
         height,
+        ...(ignoreSelectors ? { ignoreSelectors } : {}),
         ...(minTargetPx ? { minTargetPx } : {}),
         ...(forbiddenText ? { forbiddenText } : {}),
       });
       printOutput(report, flags, stdout);
       return shouldFail(report, flags['fail-on']) ? 1 : 0;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  if (cmd === 'capture') {
+    const url = positional[1];
+    if (!url) {
+      stderr.write('Error: spatial-check capture requires a <url>\n');
+      return 2;
+    }
+    const viewports = parseViewportsFlag(flags.viewports);
+    const height = flags.height ? Number(flags.height) : 900;
+    const ignoreSelectors = flags.ignore || null;
+
+    const browser = await launch();
+    try {
+      const page = await openAndWait(browser, url, viewports[0], height, flags['wait-for']);
+      const snapshots = await capture(page, {
+        viewports,
+        height,
+        ...(ignoreSelectors ? { ignoreSelectors } : {}),
+      });
+      const payload = JSON.stringify(snapshots, null, 2) + '\n';
+      if (flags.out && typeof flags.out === 'string') {
+        fs.mkdirSync(path.dirname(path.resolve(flags.out)), { recursive: true });
+        fs.writeFileSync(flags.out, payload, 'utf8');
+        stdout.write(`Captured ${snapshots.length} viewport snapshot(s) -> ${flags.out}\n`);
+      } else {
+        stdout.write(payload);
+      }
+      return 0;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  if (cmd === 'record') {
+    const url = positional[1];
+    const outDir = flags.out;
+    if (!url || !outDir || typeof outDir !== 'string') {
+      stderr.write('Error: spatial-check record requires <url> --out <dir>\n');
+      return 2;
+    }
+    const viewports = parseViewportsFlag(flags.viewports);
+    const height = flags.height ? Number(flags.height) : 900;
+    const ignoreSelectors = flags.ignore || null;
+    const name = typeof flags.name === 'string' && flags.name ? flags.name : 'recorded-page';
+
+    const browser = await launch();
+    try {
+      const page = await openAndWait(browser, url, viewports[0], height, flags['wait-for']);
+      const snapshots = await capture(page, {
+        viewports,
+        height,
+        ...(ignoreSelectors ? { ignoreSelectors } : {}),
+      });
+      const saved = saveRecording(outDir, {
+        name,
+        url,
+        steps: [{ name: 'initial', snapshots }],
+      });
+      if (flags.json) {
+        stdout.write(JSON.stringify(saved, null, 2) + '\n');
+      } else {
+        stdout.write(
+          `Recorded "${name}" (${saved.stepCount} step(s), ${saved.blobCount} SHA-256 blob(s)) -> ${saved.dir}\n`,
+        );
+      }
+      return 0;
     } finally {
       await browser.close();
     }
