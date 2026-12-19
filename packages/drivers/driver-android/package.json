@@ -1,0 +1,17 @@
+{
+  "name": "@stateflow/driver-android",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Android ADB/UIAutomator2 AppDriver (tier1-bounds, optional Tier-2 Compose/View debug hook) for Stateflow.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./xml-mapper": "./src/xml-mapper.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { audit } from '../../../spatial-check/src/index.mjs';
+import { runStateflow } from '../../../stateflow/src/index.mjs';
+import { androidXmlToSpatial, createAndroidDriver } from '../src/index.mjs';
+
+const CLEAN_IDLE_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="com.shop:id/root" class="android.widget.LinearLayout" clickable="false" scrollable="false" bounds="[0,0][1080,2400]">
+    <node index="0" text="Order summary" resource-id="com.shop:id/title" class="android.widget.TextView" clickable="false" bounds="[48,120][900,216]" />
+    <node index="1" text="Actions" resource-id="com.shop:id/actions_btn" class="android.widget.Button" content-desc="Actions" clickable="true" bounds="[48,264][360,396]" />
+    <node index="2" text="Pay now" resource-id="com.shop:id/pay_btn" class="android.widget.Button" content-desc="Pay now" clickable="true" bounds="[48,444][1032,588]" />
+  </node>
+</hierarchy>`;
+
+const MENU_OPEN_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="com.shop:id/root" class="android.widget.LinearLayout" clickable="false" bounds="[0,0][1080,2400]">
+    <node index="0" text="Order summary" resource-id="com.shop:id/title" class="android.widget.TextView" bounds="[48,120][900,216]" />
+    <node index="1" text="" resource-id="com.shop:id/menu" class="android.widget.PopupWindow" bounds="[300,360][960,720]">
+      <node index="0" text="Edit invoice" resource-id="com.shop:id/item_edit" class="android.widget.TextView" clickable="true" bounds="[324,384][936,516]" />
+      <node index="1" text="Delete" resource-id="com.shop:id/item_del" class="android.widget.TextView" clickable="true" bounds="[324,540][936,672]" />
+    </node>
+  </node>
+</hierarchy>`;
+
+const BUGGY_ANDROID_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="com.shop:id/root" class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+    <!-- Overflows 360dp (1080px @ 3x) screen width: 1260px = 420dp -->
+    <node index="0" text="Wide CTA comp-leak-9" resource-id="com.shop:id/wide_cta" class="android.widget.Button" clickable="true" bounds="[60,120][1260,264]" />
+    <!-- Overlapping sibling TextViews -->
+    <node index="1" text="Title" resource-id="com.shop:id/t1" class="android.widget.TextView" bounds="[48,300][600,420]" />
+    <node index="2" text="Subtitle" resource-id="com.shop:id/t2" class="android.widget.TextView" bounds="[48,360][600,480]" />
+    <!-- Undersized 16dp x 16dp (48px @ 3x) tap target -->
+    <node index="3" text="x" resource-id="com.shop:id/tiny_close" class="android.widget.ImageButton" clickable="true" bounds="[48,540][96,588]" />
+    <!-- Asymmetric cards in RecyclerView row -->
+    <node index="4" text="" resource-id="com.shop:id/cards" class="androidx.recyclerview.widget.RecyclerView" bounds="[0,660][1080,1400]">
+      <node index="0" text="" resource-id="com.shop:id/card_a" class="android.widget.FrameLayout" bounds="[30,660][510,960]">
+        <node index="0" text="Plan A" class="android.widget.TextView" bounds="[60,690][480,750]" />
+      </node>
+      <node index="1" text="" resource-id="com.shop:id/card_b" class="android.widget.FrameLayout" bounds="[540,660][1020,1200]">
+        <node index="0" text="Plan B" class="android.widget.TextView" bounds="[570,690][990,750]" />
+      </node>
+    </node>
+  </node>
+</hierarchy>`;
+
+describe('@stateflow/driver-android — UIAutomator2 XML Mapper & ADB AppDriver', () => {
+  it('maps Android UIAutomator XML into dp SpatialSnapshot and detects overflow, overlap, tap-size, peer-asymmetry & forbidden-text', () => {
+    const { snapshot } = androidXmlToSpatial(BUGGY_ANDROID_XML, {
+      density: 3,
+      screenWidthPx: 1080,
+      screenHeightPx: 2400,
+      packageName: 'com.shop',
+    });
+
+    assert.equal(snapshot.viewportWidthPx, 360);
+    assert.equal(snapshot.viewportHeightPx, 800);
+
+    const report = audit([snapshot], { minTargetPx: 24, forbiddenText: [/\bcomp-[a-z0-9-]+\b/] });
+    assert.equal(report.ok, false);
+    const kinds = new Set(report.findings.map((f) => f.kind));
+    assert.ok(kinds.has('HORIZONTAL_OVERFLOW'), 'should detect dp horizontal overflow');
+    assert.ok(kinds.has('UNINTENDED_OVERLAP'), 'should detect overlapping siblings');
+    assert.ok(kinds.has('TARGET_TOO_SMALL'), 'should detect 16dp tiny button');
+    assert.ok(kinds.has('PEER_ASYMMETRY'), 'should detect asymmetric RecyclerView cards');
+    assert.ok(kinds.has('FORBIDDEN_TEXT'), 'should detect leaked internal string');
+  });
+
+  it('runs a multi-state .ui spec through createAndroidDriver (Tier-1), resolving click|tap to tap & skipping Tier-2 rules', async () => {
+    let screenState = 'Idle';
+    const adbCalls = [];
+
+    const driver = createAndroidDriver({
+      packageName: 'com.shop',
+      execAdb: async (args) => {
+        adbCalls.push(args);
+        if (args[0] === 'shell' && args[1] === 'wm' && args[2] === 'size') return 'Physical size: 1080x2400\n';
+        if (args[0] === 'shell' && args[1] === 'wm' && args[2] === 'density') return 'Physical density: 480\n';
+        if (args[0] === 'shell' && args[1] === 'am') {
+          screenState = 'Idle';
+          return '';
+        }
+        if (args[0] === 'exec-out' && args[1] === 'uiautomator') {
+          return screenState === 'MenuOpen' ? MENU_OPEN_XML : CLEAN_IDLE_XML;
+        }
+        if (args[0] === 'shell' && args[1] === 'input' && args[2] === 'tap') {
+          const x = Number(args[3]);
+          const y = Number(args[4]);
+          if (x > 100 && y > 250 && y < 410) screenState = 'MenuOpen';
+          else if (x <= 10 && y <= 10) screenState = 'Idle';
+          return '';
+        }
+        if (args[0] === 'shell' && args[1] === 'input' && args[2] === 'keyevent') {
+          screenState = 'Idle';
+          return '';
+        }
+        return '';
+      },
+    });
+
+    const spec = `
+app AndroidShop @ 360
+always:
+  layout: strict
+  tap >= 24px
+
+state Idle (open "shop://checkout"):
+  see "Order summary", button "Pay now"
+  -> click|tap "Actions" => MenuOpen
+
+state MenuOpen:
+  see menu ["Edit invoice", "Delete"]
+  keep: alignment
+  -> press Escape | click outside => Idle
+`;
+
+    const result = await runStateflow(spec, driver, { strategy: 'smart' });
+    assert.equal(result.ok, true, `Expected Android smart run to pass: ${JSON.stringify(result.runs, null, 2)}`);
+    assert.equal(result.platform, 'android');
+    assert.equal(result.geometryTier, 'tier1-bounds');
+    assert.equal(result.stats.coveredStates, 2);
+    assert.equal(result.stats.coveredTransitions, 3);
+    // Tier-2 rules explicitly marked skipped
+    const skipped = result.runs[0].skippedRules.map((s) => s.rule).sort();
+    assert.deepEqual(skipped, ['CONTAINER_CLIP', 'GRID_ROW_CRUSH']);
+    // Verified real ADB tap coordinates on Actions button center (204, 330)
+    assert.ok(adbCalls.some((c) => c[2] === 'tap' && c[3] === '204' && c[4] === '330'));
+    assert.ok(adbCalls.some((c) => c[2] === 'keyevent' && c[3] === 'KEYCODE_ESCAPE'));
+  });
+});
