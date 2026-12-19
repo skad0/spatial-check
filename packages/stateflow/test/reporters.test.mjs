@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { saveRecording } from '@spatial-check/core';
+import { formatStateflowHtmlReport, parseStateflow, runStateflow, runStateflowCli } from '../src/index.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '../../..');
+const journeySpec = path.join(repoRoot, 'examples/specs/journey.ui');
+
+// Minimal valid 1x1 transparent PNG
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function makeBuffer() {
+  let buf = '';
+  return {
+    write(chunk) {
+      buf += String(chunk);
+    },
+    text() {
+      return buf;
+    },
+  };
+}
+
+describe('@spatial-check/stateflow HTML Visual Reporter (--html)', () => {
+  it('renders coverage, Tier-1 skipped rules, shrunk fuzz repro, embedded PNG & safe missing-screenshot fallback', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-html-'));
+    try {
+      const pngPath = path.join(tmpDir, 'fail-shot.png');
+      fs.writeFileSync(pngPath, TINY_PNG);
+
+      const mockResult = {
+        ok: false,
+        app: 'CheckoutApp',
+        strategy: 'fuzz',
+        platform: 'android',
+        geometryTier: 'tier1-bounds',
+        stats: {
+          coveredStates: 2,
+          reachableStates: 3,
+          coveredTransitions: 3,
+          reachableTransitions: 4,
+          resetCount: 1,
+        },
+        totalGeometryFindings: 1,
+        totalSemanticFailures: 1,
+        screenshotsCaptured: 2,
+        durationMs: 42.5,
+        runs: [
+          {
+            name: 'fuzz-1',
+            entryState: 'Home',
+            ok: false,
+            durationMs: 42.5,
+            skippedRules: [
+              { rule: 'CONTAINER_CLIP', reason: 'unsupported by driver tier "tier1-bounds" (android)' },
+              { rule: 'GRID_ROW_CRUSH', reason: 'unsupported by driver tier "tier1-bounds" (android)' },
+            ],
+            steps: [
+              {
+                state: 'Home',
+                via: 'entry',
+                ok: true,
+                semantics: { ok: true, checkedCount: 1, failures: [] },
+                audit: { ok: true, mode: 'audit', durationMs: 1, viewportsChecked: ['android-390'], findings: [] },
+                skippedRules: [{ rule: 'CONTAINER_CLIP', reason: 'tier1' }],
+              },
+              {
+                state: 'Broken',
+                via: 'tap "Pay"',
+                ok: false,
+                semantics: {
+                  ok: false,
+                  checkedCount: 1,
+                  failures: [{ kind: 'SEMANTIC_MISSING', message: 'see "Receipt" failed' }],
+                },
+                audit: {
+                  ok: false,
+                  mode: 'audit',
+                  durationMs: 2,
+                  viewportsChecked: ['android-390'],
+                  findings: [
+                    {
+                      kind: 'HORIZONTAL_OVERFLOW',
+                      severity: 'error',
+                      viewportId: 'android-390',
+                      nodeId: '#pay-btn',
+                      message: 'overflew right edge by 40px',
+                      metrics: { overflowRightPx: 40 },
+                    },
+                  ],
+                },
+                skippedRules: [],
+                screenshotPath: pngPath,
+              },
+              {
+                state: 'MissingShot',
+                via: 'tap "Retry"',
+                ok: false,
+                semantics: { ok: true, checkedCount: 0, failures: [] },
+                audit: { ok: true, mode: 'audit', durationMs: 1, viewportsChecked: ['android-390'], findings: [] },
+                skippedRules: [],
+                screenshotPath: path.join(tmpDir, 'does-not-exist.png'),
+              },
+            ],
+          },
+        ],
+        shrunkRepro: {
+          originalLength: 9,
+          shrunkLength: 2,
+          run: {
+            entryState: 'Home',
+            transitions: [{ id: 'Home->Broken#0', variant: 'tap "Pay"', to: 'Broken' }],
+          },
+        },
+      };
+
+      const html = formatStateflowHtmlReport(mockResult);
+      assert.match(html, /^<!doctype html>/i);
+      assert.match(html, /2 \/ 3 \(67%\)/);
+      assert.match(html, /3 \/ 4 \(75%\)/);
+      assert.match(html, /data-skipped-rules="1"/);
+      assert.match(html, /CONTAINER_CLIP/);
+      assert.match(html, /GRID_ROW_CRUSH/);
+      assert.match(html, /data-shrunk-repro="1"/);
+      assert.match(html, /shrunk 9 &rarr; 2 steps/);
+      assert.match(html, /data:image\/png;base64,/);
+      assert.match(html, /does-not-exist\.png/);
+      assert.equal(/<script[^>]+src=/i.test(html), false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('escapes XSS strings and refuses unsafe javascript: screenshot links', () => {
+    const xssResult = {
+      ok: false,
+      app: '<script>appXss()</script>',
+      strategy: 'smart',
+      platform: 'web',
+      geometryTier: 'tier2-full-layout',
+      stats: { coveredStates: 1, reachableStates: 1, coveredTransitions: 0, reachableTransitions: 0, resetCount: 0 },
+      totalGeometryFindings: 1,
+      totalSemanticFailures: 1,
+      screenshotsCaptured: 1,
+      durationMs: 5,
+      runs: [
+        {
+          name: 'run-<img onerror=alert(1)>',
+          entryState: 'S1',
+          ok: false,
+          durationMs: 5,
+          skippedRules: [],
+          steps: [
+            {
+              state: '<b>State</b>',
+              via: 'click "<script>via()</script>"',
+              ok: false,
+              semantics: { ok: false, checkedCount: 1, failures: [{ kind: 'SEMANTIC_MISSING', message: '<script>sem()</script>' }] },
+              audit: {
+                ok: false,
+                mode: 'audit',
+                durationMs: 1,
+                viewportsChecked: ['vp-1'],
+                findings: [{ kind: 'FORBIDDEN_TEXT', severity: 'error', viewportId: 'vp-1', nodeId: '"><script>id()</script>', message: 'leaked <script>msg()</script>', metrics: {} }],
+              },
+              skippedRules: [],
+              screenshotPath: 'javascript:alert(1)',
+            },
+          ],
+        },
+      ],
+    };
+
+    const html = formatStateflowHtmlReport(xssResult, { embedScreenshots: false });
+    assert.equal(html.includes('<script>appXss()'), false);
+    assert.equal(html.includes('<script>via()'), false);
+    assert.equal(html.includes('<script>sem()'), false);
+    assert.equal(html.includes('<script>id()'), false);
+    assert.equal(html.includes('<script>msg()'), false);
+    assert.equal(html.includes('href="javascript:'), false);
+  });
+
+  it('CLI stateflow run --html and stateflow replay --html write valid HTML preserving stdout & exit code', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-cli-html-'));
+    try {
+      const runHtml = path.join(tmpDir, 'run.html');
+      const replayHtml = path.join(tmpDir, 'replay.html');
+      const recDir = path.join(tmpDir, 'rec');
+      const shotDir = path.join(tmpDir, 'shots');
+
+      const makeDriver = () => {
+        let cur = 'Idle';
+        return {
+          capabilities: { platform: 'web', geometryTier: 'tier2-full-layout' },
+          async start() {},
+          async stop() {},
+          async reset() { cur = 'Idle'; },
+          async perform(step) {
+            if (step.target?.text === 'Open broken menu') cur = 'BrokenMenu';
+            else if (step.target?.text === 'Fix menu') cur = 'FixedMenu';
+          },
+          async observeSemantics() {
+            const base = [
+              { role: 'button', name: 'Open broken menu', text: 'Open broken menu', visible: true },
+              { role: 'button', name: 'Fix menu', text: 'Fix menu', visible: true },
+            ];
+            if (cur !== 'Idle') {
+              base.push(
+                { role: 'menu', name: 'Action menu', text: '', visible: true },
+                { role: 'menuitem', name: 'Rename', text: 'Rename', visible: true },
+                { role: 'menuitem', name: 'Archive', text: 'Archive', visible: true },
+                { role: 'menuitem', name: 'Delete', text: 'Delete', visible: true },
+              );
+            }
+            return base;
+          },
+          async observeGeometry() {
+            return [{
+              viewportId: 'vp-390',
+              viewportWidthPx: 390,
+              viewportHeightPx: 900,
+              nodes: cur === 'BrokenMenu'
+                ? [{ id: '#overflow', parentId: null, tag: 'div', rect: { x: 0, y: 0, w: 500, h: 40 }, isLeaf: true }]
+                : [{ id: '#ok', parentId: null, tag: 'div', rect: { x: 0, y: 0, w: 200, h: 40 }, isLeaf: true }],
+            }];
+          },
+          async screenshot(outPath) {
+            fs.mkdirSync(path.dirname(outPath), { recursive: true });
+            fs.writeFileSync(outPath, TINY_PNG);
+            return outPath;
+          },
+        };
+      };
+
+      const out = makeBuffer();
+      const code = await runStateflowCli(
+        ['run', journeySpec, '--screenshot-dir', shotDir, '--compact', '--html', runHtml],
+        { stdout: out, stderr: makeBuffer(), createDriver: makeDriver },
+      );
+      assert.equal(code, 1);
+      assert.equal(JSON.parse(out.text()).ok, false);
+      const html = fs.readFileSync(runHtml, 'utf8');
+      assert.match(html, /BrokenMenu/);
+      assert.match(html, /data:image\/png;base64,/);
+
+      // replay --html
+      saveRecording(recDir, {
+        name: 'sf-replay',
+        steps: [
+          {
+            name: 'step-a',
+            snapshots: [{ viewportId: 'vp-390', viewportWidthPx: 390, viewportHeightPx: 900, nodes: [] }],
+          },
+        ],
+      });
+      const repOut = makeBuffer();
+      assert.equal(
+        await runStateflowCli(['replay', recDir, '--compact', '--html', replayHtml], { stdout: repOut, stderr: makeBuffer() }),
+        0,
+      );
+      assert.equal(JSON.parse(repOut.text()).ok, true);
+      assert.match(fs.readFileSync(replayHtml, 'utf8'), /sf-replay/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

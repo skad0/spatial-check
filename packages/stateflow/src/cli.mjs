@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { formatReport, replayRecording } from '@spatial-check/core';
+import { formatHtmlReport, formatReport, replayRecording } from '@spatial-check/core';
+import { formatStateflowHtmlReport } from './html.mjs';
 import { startStateflowMcpServer } from './mcp.mjs';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflowFile } from './parser.mjs';
@@ -14,10 +15,10 @@ import { formatStateflowCompact, formatStateflowReport, runStateflow } from './r
 const USAGE = `stateflow — Declarative .ui state-based testing & visual verification
 
 Usage:
-  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact]
+  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>]
   stateflow graph <spec.ui> [--mermaid|--ir|--plan] [--strategy smart|all-paths|explicit|fuzz] [--expand-aliases]
   stateflow validate <spec.ui> [--json]
-  stateflow replay <dir> [--json|--compact]
+  stateflow replay <dir> [--json|--compact] [--html <out.html>]
   stateflow mcp
 `;
 
@@ -44,6 +45,21 @@ export function parseStateflowFlags(args) {
     }
   }
   return { positional, flags };
+}
+
+function validateFileFlag(flags, key, stderr) {
+  if (flags[key] === undefined) return true;
+  if (typeof flags[key] !== 'string' || !flags[key].trim()) {
+    stderr.write(`Error: --${key} requires a file path\n`);
+    return false;
+  }
+  return true;
+}
+
+function writeReportFile(filePath, content) {
+  const resolved = path.resolve(filePath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  fs.writeFileSync(resolved, content, 'utf8');
 }
 
 export async function runStateflowCli(argv, io = {}) {
@@ -126,6 +142,7 @@ export async function runStateflowCli(argv, io = {}) {
       stderr.write('Error: stateflow run requires <spec.ui>\n');
       return 2;
     }
+    if (!validateFileFlag(flags, 'html', stderr)) return 2;
     const ir = parseStateflowFile(specFile, { expandVerbCombos: Boolean(flags['expand-aliases']) });
     if (flags['base-url']) ir.baseUrl = String(flags['base-url']);
 
@@ -148,6 +165,10 @@ export async function runStateflowCli(argv, io = {}) {
       hooks,
     });
 
+    if (flags.html) {
+      writeReportFile(flags.html, formatStateflowHtmlReport(result, { ir }));
+    }
+
     if (flags.json) {
       stdout.write(JSON.stringify(result, null, 2) + '\n');
     } else if (flags.compact) {
@@ -164,7 +185,11 @@ export async function runStateflowCli(argv, io = {}) {
       stderr.write('Error: stateflow replay requires <dir>\n');
       return 2;
     }
+    if (!validateFileFlag(flags, 'html', stderr)) return 2;
     const result = replayRecording(dir);
+    if (flags.html) {
+      writeReportFile(flags.html, formatHtmlReport(result, { title: result.name }));
+    }
     if (flags.json) {
       stdout.write(JSON.stringify(result, null, 2) + '\n');
     } else if (flags.compact) {

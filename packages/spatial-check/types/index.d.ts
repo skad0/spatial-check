@@ -210,8 +210,15 @@ export function replayRecording(dir: string, options?: AuditOptions & DiffOption
 export const record: typeof saveRecording;
 export const replay: typeof replayRecording;
 
+export interface HtmlReportOptions {
+  snapshots?: SpatialSnapshot | SpatialSnapshot[];
+  title?: string;
+  maxWireframeNodes?: number;
+}
+
 export function formatReport(report: SpatialReport): string;
 export function formatCompactForAgent(report: SpatialReport, maxFindings?: number): string;
+export function formatHtmlReport(report: SpatialReport | ReplayResult | JourneyResult, options?: HtmlReportOptions): string;
 
 export function captureDomSnapshot(options?: ProbeOptions): SpatialSnapshot;
 export function capture(page: unknown, options?: CaptureOptions): Promise<SpatialSnapshot[]>;

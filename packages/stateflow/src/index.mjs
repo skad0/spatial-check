@@ -10,5 +10,6 @@ export {
 } from './driver.mjs';
 export { evaluateSemanticAssertions } from './semantics.mjs';
 export { formatStateflowCompact, formatStateflowReport, runStateflow } from './runner.mjs';
+export { formatStateflowHtmlReport } from './html.mjs';
 export { parseStateflowFlags, runStateflowCli } from './cli.mjs';
 export { STATEFLOW_MCP_TOOLS, createStateflowMcpHandler, startStateflowMcpServer } from './mcp.mjs';

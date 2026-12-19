@@ -4,8 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { audit, roundPx } from './audit.mjs';
 import { diff } from './diff.mjs';
 import { formatCompactForAgent, formatReport } from './format.mjs';
+import { formatHtmlReport } from './html.mjs';
 import { startMcpServer } from './mcp.mjs';
 import { auditPage, capture, launchChromium } from './playwright.mjs';
 import { replayRecording, saveRecording } from './recordings.mjs';
@@ -13,11 +15,11 @@ import { replayRecording, saveRecording } from './recordings.mjs';
 const USAGE = `spatial-check — Geometry-first visual verification
 
 Usage:
-  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact]
+  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>]
   spatial-check capture <url> [--out <file.json>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>]
   spatial-check record <url> --out <dir> [--name <name>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--json]
-  spatial-check diff <before.json> <after.json> [--fail-on kind1,kind2] [--json|--compact]
-  spatial-check replay <dir> [--json|--compact]
+  spatial-check diff <before.json> <after.json> [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>]
+  spatial-check replay <dir> [--json|--compact] [--html <out.html>]
   spatial-check mcp
 `;
 
@@ -73,6 +75,21 @@ function shouldFail(report, failOnStr) {
   return (report.findings || []).some((f) => set.has(f.kind));
 }
 
+function validateFileFlag(flags, key, stderr) {
+  if (flags[key] === undefined) return true;
+  if (typeof flags[key] !== 'string' || !flags[key].trim()) {
+    stderr.write(`Error: --${key} requires a file path\n`);
+    return false;
+  }
+  return true;
+}
+
+function writeReportFile(filePath, content) {
+  const resolved = path.resolve(filePath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  fs.writeFileSync(resolved, content, 'utf8');
+}
+
 function printOutput(report, flags, stdout) {
   if (flags.json) {
     stdout.write(JSON.stringify(report, null, 2) + '\n');
@@ -115,22 +132,33 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check audit requires a <url>\n');
       return 2;
     }
+    if (!validateFileFlag(flags, 'html', stderr)) return 2;
     const viewports = parseViewportsFlag(flags.viewports);
     const height = flags.height ? Number(flags.height) : 900;
     const minTargetPx = flags['min-target'] ? Number(flags['min-target']) : null;
     const forbiddenText = flags.forbidden || null;
     const ignoreSelectors = flags.ignore || null;
+    const auditOpts = {
+      viewports,
+      height,
+      ...(ignoreSelectors ? { ignoreSelectors } : {}),
+      ...(minTargetPx ? { minTargetPx } : {}),
+      ...(forbiddenText ? { forbiddenText } : {}),
+    };
 
     const browser = await launch();
     try {
       const page = await openAndWait(browser, url, viewports[0], height, flags['wait-for']);
-      const report = await auditPage(page, {
-        viewports,
-        height,
-        ...(ignoreSelectors ? { ignoreSelectors } : {}),
-        ...(minTargetPx ? { minTargetPx } : {}),
-        ...(forbiddenText ? { forbiddenText } : {}),
-      });
+      let report;
+      if (flags.html) {
+        const t0 = performance.now();
+        const snapshots = await capture(page, auditOpts);
+        report = audit(snapshots, auditOpts);
+        report.durationMs = roundPx(performance.now() - t0);
+        writeReportFile(flags.html, formatHtmlReport(report, { snapshots, title: url }));
+      } else {
+        report = await auditPage(page, auditOpts);
+      }
       printOutput(report, flags, stdout);
       return shouldFail(report, flags['fail-on']) ? 1 : 0;
     } finally {
@@ -215,9 +243,20 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check diff requires <before.json> <after.json>\n');
       return 2;
     }
+    if (!validateFileFlag(flags, 'html', stderr)) return 2;
     const beforeData = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
     const afterData = JSON.parse(fs.readFileSync(afterFile, 'utf8'));
     const report = diff(beforeData, afterData);
+    if (flags.html) {
+      const snaps = Array.isArray(afterData) ? afterData : [afterData];
+      writeReportFile(
+        flags.html,
+        formatHtmlReport(report, {
+          snapshots: snaps,
+          title: `${path.basename(beforeFile)} → ${path.basename(afterFile)}`,
+        }),
+      );
+    }
     printOutput(report, flags, stdout);
     return shouldFail(report, flags['fail-on']) ? 1 : 0;
   }
@@ -228,7 +267,11 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check replay requires a <dir>\n');
       return 2;
     }
+    if (!validateFileFlag(flags, 'html', stderr)) return 2;
     const result = replayRecording(dir);
+    if (flags.html) {
+      writeReportFile(flags.html, formatHtmlReport(result, { title: result.name }));
+    }
     if (flags.json) {
       stdout.write(JSON.stringify(result, null, 2) + '\n');
     } else if (flags.compact) {

@@ -104,5 +104,13 @@ export function runStateflow(
   durationMs: number;
   runs: Array<{ name: string; ok: boolean; steps: Array<{ state: string; ok: boolean; audit: SpatialReport }> }>;
 }>;
+export interface StateflowHtmlReportOptions {
+  ir?: StateGraphIR;
+  title?: string;
+  embedScreenshots?: boolean;
+  maxScreenshotBytes?: number;
+}
+
 export function formatStateflowReport(result: unknown): string;
 export function formatStateflowCompact(result: unknown, maxFailures?: number): string;
+export function formatStateflowHtmlReport(result: unknown, options?: StateflowHtmlReportOptions): string;
