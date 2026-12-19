@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+
+import { StateflowSyntaxError, exportMermaid, parseStateflow, parseStateflowFile } from '../src/index.mjs';
+
+const CHECKOUT_SPEC = `
+app Checkout @ 1280, 768, 390
+base "http://localhost:3000"
+
+# Global invariants
+always:
+  layout: no-overflow, no-overlap, no-clip, no-popover-clip, symmetric-peers, no-grid-crush
+  tap >= 24px
+  forbid /comp-[a-z0-9-]+|\\{\\{[^}]+\\}\\}/i
+
+alias activate = click | tap
+alias confirm  = click | tap | press Enter
+
+setup LoggedIn:
+  do seedCart(items: 2)
+  open "/checkout"
+  wait "Order summary"
+
+state Idle:
+  entry: use LoggedIn
+  see "Order summary", button "Pay now"
+  not see "Something went wrong"
+  -> click|tap "Actions"               => MenuOpen
+  -> activate "Expand details"         => DetailsOpen
+  -> fill "Promo code" = "SAVE20" then confirm "Apply" => PromoApplied
+
+state MenuOpen:
+  see menu ["Edit invoice", "Duplicate", "Delete"]
+  keep: alignment, gaps
+  -> press Escape | click outside      => Idle
+  -> click|tap "Delete"                => ConfirmDelete
+
+state ConfirmDelete:
+  see dialog "Delete invoice?", button "Confirm"
+  capture screenshot
+  -> click|tap "Cancel"                => Idle
+
+state DetailsOpen:
+  see "Shipping breakdown"
+  keep: alignment
+  -> click|tap "Actions"               => DetailsAndMenu
+  -> click|tap "Collapse details"      => Idle
+
+state DetailsAndMenu:
+  see "Shipping breakdown", menu ["Edit invoice", "Delete"]
+  -> press Escape                      => DetailsOpen
+
+state PromoApplied:
+  see "20% discount applied"
+  keep: alignment, gaps
+  -> activate "Expand details"         => DetailsOpen
+
+flow happy_promo:
+  Idle -> PromoApplied -> DetailsOpen
+`;
+
+describe('Stateflow .ui DSL Parser -> StateGraph IR & Mermaid', () => {
+  it('compiles the full DESIGN_SPEC.md Checkout spec cleanly with multi-trigger & alias expansion', () => {
+    const ir = parseStateflow(CHECKOUT_SPEC);
+
+    assert.equal(ir.irVersion, 1);
+    assert.equal(ir.app, 'Checkout');
+    assert.equal(ir.baseUrl, 'http://localhost:3000');
+    assert.deepEqual(ir.viewports, [1280, 768, 390]);
+    assert.equal(ir.always.minTargetPx, 24);
+    assert.equal(ir.always.layoutRules.length, 6);
+    assert.equal(ir.always.forbiddenText.length, 1);
+    assert.equal(ir.always.forbiddenText[0].flags, 'i');
+
+    assert.deepEqual(ir.entryStates, ['Idle']);
+    assert.equal(ir.setups.LoggedIn.length, 3);
+    assert.deepEqual(ir.setups.LoggedIn[0], { kind: 'hook', hook: 'seedCart', args: { items: 2 } });
+
+    // Assertions on Idle & MenuOpen & ConfirmDelete
+    assert.equal(ir.states.Idle.assertions.length, 3);
+    assert.deepEqual(ir.states.Idle.assertions[1], { kind: 'see', negated: false, target: { role: 'button', name: 'Pay now' } });
+    assert.equal(ir.states.Idle.assertions[2].negated, true);
+    assert.deepEqual(ir.states.MenuOpen.assertions[0].target, { role: 'menu', items: ['Edit invoice', 'Duplicate', 'Delete'] });
+    assert.deepEqual(ir.states.MenuOpen.diffRules, ['ALIGNMENT_DRIFT', 'GAP_COLLAPSE']);
+    assert.equal(ir.states.ConfirmDelete.captureScreenshot, true);
+
+    // Inline `click|tap "Actions"` preserves multiInput: true
+    const idleToMenu = ir.transitions.find((t) => t.from === 'Idle' && t.to === 'MenuOpen');
+    assert.ok(idleToMenu);
+    assert.deepEqual(idleToMenu.steps[0].verbs, ['click', 'tap']);
+    assert.equal(idleToMenu.multiInput, true);
+
+    // Pure verb alias `activate` expands to `['click', 'tap']`
+    const idleToDetails = ir.transitions.find((t) => t.from === 'Idle' && t.to === 'DetailsOpen');
+    assert.ok(idleToDetails);
+    assert.deepEqual(idleToDetails.steps[0].verbs, ['click', 'tap']);
+    assert.equal(idleToDetails.steps[0].alias, 'activate');
+
+    // Mixed alias `confirm = click | tap | press Enter` after `fill ... then confirm "Apply"` produces 3 edges!
+    const promoEdges = ir.transitions.filter((t) => t.from === 'Idle' && t.to === 'PromoApplied');
+    assert.equal(promoEdges.length, 3);
+    assert.equal(promoEdges[0].steps.length, 2);
+    assert.deepEqual(promoEdges[0].steps[0], { kind: 'action', verbs: ['fill'], target: { text: 'Promo code' }, value: 'SAVE20' });
+    assert.deepEqual(promoEdges[0].steps[1].verbs, ['click']);
+    assert.deepEqual(promoEdges[1].steps[1].verbs, ['tap']);
+    assert.deepEqual(promoEdges[2].steps[1], { kind: 'action', verbs: ['press'], key: 'Enter' });
+
+    // Compound disjunction `press Escape | click outside => Idle` produces 2 edges
+    const menuToIdle = ir.transitions.filter((t) => t.from === 'MenuOpen' && t.to === 'Idle');
+    assert.equal(menuToIdle.length, 2);
+    assert.deepEqual(menuToIdle[0].steps[0], { kind: 'action', verbs: ['press'], key: 'Escape' });
+    assert.deepEqual(menuToIdle[1].steps[0], { kind: 'action', verbs: ['click'], target: { kind: 'outside' } });
+
+    // Validation clean
+    assert.equal(ir.validation.valid, true, `Expected valid IR, errors: ${JSON.stringify(ir.validation.errors)}`);
+    assert.deepEqual(ir.validation.warnings, []);
+    assert.deepEqual(ir.flows, [{ name: 'happy_promo', states: ['Idle', 'PromoApplied', 'DetailsOpen'] }]);
+  });
+
+  it('expands inline click|tap combos into separate edges when expandVerbCombos: true', () => {
+    const src = `
+app Mini @ 390
+state A (open "/"):
+  -> click|tap "Go" => B
+state B:
+  see "Done"
+`;
+    const compact = parseStateflow(src);
+    assert.equal(compact.transitions.length, 1);
+    assert.deepEqual(compact.transitions[0].steps[0].verbs, ['click', 'tap']);
+
+    const expanded = parseStateflow(src, { expandVerbCombos: true });
+    assert.equal(expanded.transitions.length, 2);
+    assert.deepEqual(expanded.transitions[0].steps[0].verbs, ['click']);
+    assert.deepEqual(expanded.transitions[1].steps[0].verbs, ['tap']);
+  });
+
+  it('supports single-line always, shorthand entry, and file imports', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-import-'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDir, 'common.ui'),
+        `alias act = click | tap\nsetup Boot:\n  open "/"\n`,
+        'utf8',
+      );
+      const mainPath = path.join(tmpDir, 'main.ui');
+      fs.writeFileSync(
+        mainPath,
+        `app Imported @ 1280\nimport "./common.ui"\nalways: no overflow, tap >= 24px\nstate Home:\n  entry: use Boot\n  -> act "Next" => Next\nstate Next:\n  see "Hi"\n`,
+        'utf8',
+      );
+      const ir = parseStateflowFile(mainPath);
+      assert.equal(ir.validation.valid, true);
+      assert.equal(ir.always.minTargetPx, 24);
+      assert.deepEqual(ir.always.layoutRules, ['HORIZONTAL_OVERFLOW']);
+      assert.deepEqual(ir.transitions[0].steps[0].verbs, ['click', 'tap']);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('exports valid Mermaid stateDiagram-v2', () => {
+    const ir = parseStateflow(CHECKOUT_SPEC);
+    const mmd = exportMermaid(ir);
+    assert.match(mmd, /^stateDiagram-v2/m);
+    assert.match(mmd, /\[\*\] --> Idle/);
+    assert.match(mmd, /Idle --> MenuOpen : click\|tap 'Actions'/);
+    assert.match(mmd, /MenuOpen --> Idle : press Escape/);
+    assert.match(mmd, /MenuOpen --> Idle : click outside/);
+  });
+
+  it('reports line-numbered syntax errors and static validation errors/warnings', () => {
+    assert.throws(
+      () => parseStateflow('app Broken\nstate A:\n  -> bad transition without arrow\n'),
+      (err) => err instanceof StateflowSyntaxError && err.line === 3,
+    );
+
+    const badIr = parseStateflow(`
+app Invalid @ 390
+state Start:
+  entry: use MissingSetup
+  -> click "Go" => GhostState
+state Orphan:
+  see "Never reached"
+flow bad_flow:
+  Start -> Orphan
+`);
+    assert.equal(badIr.validation.valid, false);
+    assert.ok(badIr.validation.errors.some((e) => e.includes('MissingSetup')));
+    assert.ok(badIr.validation.errors.some((e) => e.includes('GhostState')));
+    assert.ok(badIr.validation.errors.some((e) => e.includes('no direct transition')));
+    assert.ok(badIr.validation.warnings.some((w) => w.includes('Orphan') && w.includes('unreachable')));
+  });
+});

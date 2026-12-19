@@ -1,0 +1,21 @@
+{
+  "name": "stateflow",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Declarative .ui Stateflow DSL, graph test planners, capability-tiered AppDriver runner, CLI & MCP built on spatial-check.",
+  "license": "MIT",
+  "bin": {
+    "stateflow": "./src/cli.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./parser": "./src/parser.mjs",
+    "./mermaid": "./src/mermaid.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
