@@ -51,10 +51,15 @@ npm run release -- patch --push
 ```sh
 npm login
 cargo login
+
+# Publish the current version (e.g. initial v0.1.0) without bumping:
+npm run publish:npm -- --dry-run   # preview all 6 npm packages
+npm run publish:npm                # publish all 6 npm packages in order (builds WASM + attaches LICENSE)
+npm run publish:crates             # publish crates/spatial-check to crates.io
+npm run publish:all                # publish both npm + crates.io
+
+# Or bump version + generate CHANGELOG.md + tag + push + publish in 1 command:
 npm run release -- patch --push --publish
-# Or publish only one registry:
-# npm run release -- patch --push --npm
-# npm run release -- patch --push --crates
 ```
 
 ### Dry-Run Packaging Check Anytime

@@ -5,7 +5,6 @@ edition = "2024"
 license = "MIT"
 description = "Pure Rust geometry-first visual layout verification engine, WASM core, and SHA-256 journey recordings"
 repository = "https://github.com/skad0/spatial-check"
-homepage = "https://github.com/skad0/spatial-check"
 readme = "../../README.md"
 keywords = ["layout", "visual-testing", "geometry", "ui-testing", "wasm"]
 categories = ["development-tools::testing", "gui", "wasm"]

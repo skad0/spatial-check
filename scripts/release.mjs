@@ -3,6 +3,9 @@
 //
 // Usage:
 //   npm run release -- <patch|minor|major|X.Y.Z> [--dry-run] [--skip-tests] [--push] [--publish] [--npm] [--crates]
+//   npm run publish:npm [-- --dry-run]                 # build WASM & publish current version of all 6 npm packages
+//   npm run publish:crates [-- --dry-run]              # publish current version of crates/spatial-check
+//   npm run publish:all [-- --dry-run]                 # publish both npm + crates.io for current version
 //   node scripts/release.mjs --extract-notes 0.2.0     # print CHANGELOG.md section for GitHub Release
 //   node scripts/release.mjs --check-pack              # dry-run npm pack & cargo package without bumping
 
@@ -209,11 +212,46 @@ function verifyPackDryRun(cargoBin) {
   }
 }
 
+function publishRegistries({ doNpm, doCrates, dryRun, cargoBin }) {
+  if (doNpm) {
+    if (cargoBin) {
+      console.log('\nBuilding fresh spatial_check.wasm before npm publish...');
+      run(cargoBin, ['build', '--release', '--target', 'wasm32-unknown-unknown', '--lib'], { stdio: 'inherit' });
+      fs.mkdirSync(path.join(ROOT, 'packages/spatial-check/wasm'), { recursive: true });
+      fs.copyFileSync(
+        path.join(ROOT, 'target/wasm32-unknown-unknown/release/spatial_check.wasm'),
+        path.join(ROOT, 'packages/spatial-check/wasm/spatial_check.wasm'),
+      );
+    }
+    console.log(`\nPublishing 6 npm packages in topological order${dryRun ? ' (DRY RUN)' : ''}...`);
+    syncPackageMetaFiles();
+    try {
+      for (const rel of NPM_PACKAGES) {
+        console.log(`  ${dryRun ? 'dry-run' : 'publishing'} ${rel}...`);
+        const pubArgs = ['publish', '--access', 'public', ...(dryRun ? ['--dry-run'] : [])];
+        run('npm', pubArgs, { cwd: path.join(ROOT, rel), stdio: 'inherit' });
+      }
+    } finally {
+      cleanupCopiedLicenses();
+    }
+  }
+
+  if (doCrates) {
+    if (!cargoBin) throw new Error('cargo not found for crates.io publish');
+    console.log(`\nPublishing crates/spatial-check to crates.io${dryRun ? ' (DRY RUN)' : ''}...`);
+    const cargoArgs = ['publish', '-p', 'spatial-check', ...(dryRun ? ['--dry-run', '--allow-dirty'] : [])];
+    run(cargoBin, cargoArgs, { stdio: 'inherit' });
+  }
+}
+
 function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
     console.log(`Usage:
   npm run release -- <patch|minor|major|X.Y.Z> [--dry-run] [--skip-tests] [--push] [--publish] [--npm] [--crates]
+  npm run publish:npm [-- --dry-run]
+  npm run publish:crates [-- --dry-run]
+  npm run publish:all [-- --dry-run]
   node scripts/release.mjs --check-pack
   node scripts/release.mjs --extract-notes <X.Y.Z>`);
     return;
@@ -231,13 +269,27 @@ function main() {
     return;
   }
 
-  const bumpArg = args.find((a) => !a.startsWith('--'));
   const dryRun = args.includes('--dry-run');
   const skipTests = args.includes('--skip-tests');
   const doPush = args.includes('--push');
   const doPublishAll = args.includes('--publish');
   const doNpm = doPublishAll || args.includes('--npm');
   const doCrates = doPublishAll || args.includes('--crates');
+
+  if (args.includes('--publish-only')) {
+    if (!doNpm && !doCrates) {
+      throw new Error('--publish-only requires --npm, --crates, or --publish');
+    }
+    if (!skipTests) {
+      run('npm', ['test'], { stdio: 'inherit' });
+      if (cargoBin) run(cargoBin, ['test'], { stdio: 'inherit' });
+    }
+    publishRegistries({ doNpm, doCrates, dryRun, cargoBin });
+    console.log(`\nDone! ${dryRun ? 'Dry-run publish succeeded.' : 'Published current version.'}`);
+    return;
+  }
+
+  const bumpArg = args.find((a) => !a.startsWith('--'));
 
   if (!bumpArg) {
     throw new Error('Specify a version bump: patch | minor | major | X.Y.Z (or use --check-pack / --extract-notes)');
@@ -310,24 +362,7 @@ function main() {
     run('git', ['push', 'origin', 'main', '--follow-tags'], { stdio: 'inherit' });
   }
 
-  if (doNpm) {
-    console.log('\nPublishing 6 npm packages in topological order...');
-    syncPackageMetaFiles();
-    try {
-      for (const rel of NPM_PACKAGES) {
-        console.log(`  publishing ${rel}...`);
-        run('npm', ['publish', '--access', 'public'], { cwd: path.join(ROOT, rel), stdio: 'inherit' });
-      }
-    } finally {
-      cleanupCopiedLicenses();
-    }
-  }
-
-  if (doCrates) {
-    if (!cargoBin) throw new Error('cargo not found for crates.io publish');
-    console.log('\nPublishing crates/spatial-check to crates.io...');
-    run(cargoBin, ['publish', '-p', 'spatial-check'], { stdio: 'inherit' });
-  }
+  publishRegistries({ doNpm, doCrates, dryRun: false, cargoBin });
 
   console.log(`\nDone! Release v${nextVersion} prepared.`);
   if (!doPush) {

@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/skad0/spatial-check.git",
+    "url": "git+https://github.com/skad0/spatial-check.git",
     "directory": "packages/stateflow"
   },
   "homepage": "https://github.com/skad0/spatial-check#readme",
@@ -28,7 +28,7 @@
     "access": "public"
   },
   "bin": {
-    "stateflow": "./src/cli.mjs"
+    "stateflow": "src/cli.mjs"
   },
   "types": "./types/index.d.ts",
   "exports": {

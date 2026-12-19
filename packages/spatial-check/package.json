@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/skad0/spatial-check.git",
+    "url": "git+https://github.com/skad0/spatial-check.git",
     "directory": "packages/spatial-check"
   },
   "homepage": "https://github.com/skad0/spatial-check#readme",
@@ -31,7 +31,7 @@
   },
   "types": "./types/index.d.ts",
   "bin": {
-    "spatial-check": "./src/cli.mjs"
+    "spatial-check": "src/cli.mjs"
   },
   "exports": {
     ".": {
