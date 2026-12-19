@@ -29,6 +29,10 @@
       "types": "./types/index.d.ts",
       "import": "./src/mcp.mjs"
     },
+    "./wasm": {
+      "types": "./types/index.d.ts",
+      "import": "./src/wasm.mjs"
+    },
     "./types": {
       "types": "./types/index.d.ts"
     }
@@ -45,9 +49,10 @@
     }
   },
   "scripts": {
-    "test": "node --test test/unit.test.mjs test/probe.test.mjs test/cli.test.mjs test/parity.test.mjs",
+    "test": "node --test test/unit.test.mjs test/probe.test.mjs test/cli.test.mjs test/parity.test.mjs test/wasm.test.mjs",
     "test:unit": "node --test test/unit.test.mjs test/probe.test.mjs test/cli.test.mjs",
     "test:parity": "node --test test/parity.test.mjs",
+    "test:wasm": "node --test test/wasm.test.mjs",
     "test:browser": "node --test test/browser.test.mjs"
   }
 }

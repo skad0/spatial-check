@@ -11,7 +11,10 @@
 pub mod audit;
 pub mod diff;
 pub mod model;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod recordings;
+#[cfg(target_arch = "wasm32")]
+pub mod wasm;
 
 pub use audit::audit;
 pub use diff::diff;
@@ -19,6 +22,7 @@ pub use model::{
     AuditOptions, DiffOptions, Finding, FindingKind, Rect, ReportMode, Severity, SpatialNode,
     SpatialReport, SpatialSnapshot,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use recordings::{
     RecordedJourney, RecordedJourneyManifest, RecordedStep, RecordedStepManifest, RecordingError,
     ReplayRecordingResult, SaveRecordingResult, StepReplayResult, replay_recording,

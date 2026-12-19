@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 description = "Pure Rust geometry-first visual layout verification engine and SHA-256 journey recordings"
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [[bin]]
 name = "spatial-check-core"
 path = "src/bin/spatial-check-core.rs"

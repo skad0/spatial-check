@@ -4,6 +4,7 @@
 //! genuine new layout regressions without cross-section false positives.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use serde_json::Value;
@@ -11,9 +12,11 @@ use serde_json::Value;
 use crate::audit::{
     child_outside_parent_clip, min_max_height, partition_horizontal_bands, self_clip_overflow,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use crate::model::round2;
 use crate::model::{
     DiffOptions, Finding, FindingKind, Rect, ReportMode, Severity, SpatialNode, SpatialReport,
-    SpatialSnapshot, effective_grid_height, num_metrics, round2, sort_findings, viewport_label,
+    SpatialSnapshot, effective_grid_height, num_metrics, sort_findings, viewport_label,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +57,7 @@ pub fn diff(
     after: &[SpatialSnapshot],
     opts: &DiffOptions,
 ) -> SpatialReport {
+    #[cfg(not(target_arch = "wasm32"))]
     let start = Instant::now();
     let mut findings = Vec::new();
     let mut viewports_checked = Vec::with_capacity(after.len());
@@ -68,7 +72,10 @@ pub fn diff(
 
     sort_findings(&mut findings);
     let ok = !findings.iter().any(|f| f.severity == Severity::Error);
+    #[cfg(not(target_arch = "wasm32"))]
     let duration_ms = round2(start.elapsed().as_secs_f64() * 1000.0);
+    #[cfg(target_arch = "wasm32")]
+    let duration_ms = 0.0;
 
     SpatialReport {
         ok,

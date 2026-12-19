@@ -3,14 +3,17 @@
 //! Requires no baseline snapshot and runs in `< 100 µs` on typical viewport trees.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use regex::Regex;
 use serde_json::Value;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::model::round2;
 use crate::model::{
     AuditOptions, Finding, FindingKind, ReportMode, Severity, SpatialNode, SpatialReport,
-    SpatialSnapshot, effective_grid_height, num_metrics, round2, sort_findings, viewport_label,
+    SpatialSnapshot, effective_grid_height, num_metrics, sort_findings, viewport_label,
 };
 
 enum PatternMatcher {
@@ -49,6 +52,7 @@ impl PatternMatcher {
 
 /// Run single-state geometric layout checks across one or more viewport snapshots.
 pub fn audit(snapshots: &[SpatialSnapshot], opts: &AuditOptions) -> SpatialReport {
+    #[cfg(not(target_arch = "wasm32"))]
     let start = Instant::now();
     let mut findings = Vec::new();
     let mut viewports_checked = Vec::with_capacity(snapshots.len());
@@ -68,7 +72,10 @@ pub fn audit(snapshots: &[SpatialSnapshot], opts: &AuditOptions) -> SpatialRepor
 
     sort_findings(&mut findings);
     let ok = !findings.iter().any(|f| f.severity == Severity::Error);
+    #[cfg(not(target_arch = "wasm32"))]
     let duration_ms = round2(start.elapsed().as_secs_f64() * 1000.0);
+    #[cfg(target_arch = "wasm32")]
+    let duration_ms = 0.0;
 
     SpatialReport {
         ok,
