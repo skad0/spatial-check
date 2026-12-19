@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
+### Added
+- **wasm:** compile crates/spatial-check to wasm32-unknown-unknown with zero-dep WebAssembly JS loader (b877a72)
+- **driver-desktop:** add macOS AXUIElement & Windows UIA Tier-1 mappers, AppDriver & fixture tests (5118614)
+- **driver-ios:** add WDA XCUIElementSnapshot mapper, reference Swift #if DEBUG Tier-2 bridge, AppDriver & fixture tests (3aea40a)
+- **driver-android:** add UIAutomator2 XML -> SpatialSnapshot mapper, ADB AppDriver & fixture tests (702dda4)
+- **stateflow:** add CLI (run/graph/validate/replay/mcp), stdio MCP server & example .ui specs (8c135c3)
+- **driver-web:** build Playwright+CDP AppDriver (Web & Electron) with semantic locators, Shadow DOM semantics & checkout.html scene (7afd11d)
+- **stateflow:** add capability-tiered AppDriver contract, semantic evaluator, dual fast oracle runner & compact formatter (494fb18)
+- **stateflow:** implement smart, all-paths, explicit, and seeded fuzz planners with trace shrinking (f66f644)
+- **stateflow:** implement .ui DSL parser, multi-trigger/alias expander, JSON StateGraph IR & Mermaid exporter (28df459)
+- **cli:** remove hardcoded Playwright paths, add capture/record subcommands & --wait-for/--ignore flags (7480cc8)
+- **conformance:** unify JS/Rust defaults, option aliases, v1 recording schema, atomic JS writes & parity suite (e4ce52e)
+- **probe:** add Shadow DOM, same-origin iframe traversal, full-text forbidden matching & fixed-track grid detection (980b255)
+- initial standalone spatial-check library (Rust + JS/TS parity, DOM probe, Playwright/CDP, CLI & MCP) (2ea656b)
+
+### Changed
+- **examples:** unslop and consolidate docs, add .ui spec reference, 1-prompt agent setup & extended examples (b6f3d7e)
+- **e2e:** add live Chromium Stateflow E2E suite for checkout.ui & journey.ui and Playwright devDependency (e80c89d)
+- **workflow:** link GitHub issues #1-#14 in decision registry and add agent-queue helper (9ff32a5)
+- add project analysis, Stateflow DSL design spec, and agentic workflow (45be03b)
+
+### Fixed
+- **oracle:** detect non-leaf sibling overlaps, exempt scrollable grid cells, and catch worsening diff regressions (4cb671e)
+
 ## [0.1.0] - 2026-12-19
 
 ### Added
@@ -19,5 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLIs (`spatial-check`, `stateflow`) and stdio JSON-RPC 2.0 MCP servers for AI coding agents (`spatial_audit`, `spatial_diff`, `stateflow_validate`, `stateflow_graph`, `stateflow_run`).
 - Concise `.ui` spec language reference (`docs/SPEC_LANGUAGE.md`), 1-prompt AI agent setup guide (`docs/AGENT_SETUP_PROMPT.md`), and extended multi-state examples (`examples/`).
 
-[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/skad0/spatial-check/releases/tag/v0.1.1
 [0.1.0]: https://github.com/skad0/spatial-check/releases/tag/v0.1.0

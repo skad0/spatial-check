@@ -1,6 +1,6 @@
 {
   "name": "@stateflow/driver-android",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Android ADB/UIAutomator2 AppDriver (tier1-bounds, optional Tier-2 Compose/View debug hook) for Stateflow.",
   "license": "MIT",
@@ -11,16 +11,30 @@
   },
   "homepage": "https://github.com/skad0/spatial-check#readme",
   "bugs": "https://github.com/skad0/spatial-check/issues",
-  "keywords": ["stateflow", "android", "uiautomator", "adb", "mobile-testing"],
-  "files": ["src/"],
-  "publishConfig": { "access": "public" },
+  "keywords": [
+    "stateflow",
+    "android",
+    "uiautomator",
+    "adb",
+    "mobile-testing"
+  ],
+  "files": [
+    "src/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./src/index.mjs",
     "./xml-mapper": "./src/xml-mapper.mjs"
   },
   "dependencies": {
-    "stateflow": "^0.1.0"
+    "stateflow": "^0.1.1"
   },
-  "engines": { "node": ">=20.0.0" },
-  "scripts": { "test": "node --test test/*.test.mjs" }
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
 }

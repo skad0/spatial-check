@@ -1,6 +1,6 @@
 {
   "name": "@stateflow/driver-ios",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "iOS WebDriverAgent (XCTest) AppDriver (tier1-bounds + optional Swift #if DEBUG UIWindow Tier-2 hook) for Stateflow.",
   "license": "MIT",
@@ -11,16 +11,31 @@
   },
   "homepage": "https://github.com/skad0/spatial-check#readme",
   "bugs": "https://github.com/skad0/spatial-check/issues",
-  "keywords": ["stateflow", "ios", "xctest", "webdriveragent", "mobile-testing"],
-  "files": ["src/", "swift/"],
-  "publishConfig": { "access": "public" },
+  "keywords": [
+    "stateflow",
+    "ios",
+    "xctest",
+    "webdriveragent",
+    "mobile-testing"
+  ],
+  "files": [
+    "src/",
+    "swift/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./src/index.mjs",
     "./wda-mapper": "./src/wda-mapper.mjs"
   },
   "dependencies": {
-    "stateflow": "^0.1.0"
+    "stateflow": "^0.1.1"
   },
-  "engines": { "node": ">=20.0.0" },
-  "scripts": { "test": "node --test test/*.test.mjs" }
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
 }
