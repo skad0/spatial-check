@@ -254,4 +254,81 @@ describe('Stateflow Dual Fast Oracle Runner & Capability-Tiered AppDriver', () =
     assert.equal(result.totalGeometryFindings, 0);
     assert.ok(result.totalSemanticFailures >= 1);
   });
+
+  it('examples/appium-adapter.mjs audits Android/iOS Appium sessions and runs .ui specs via createAppiumDriver()', async () => {
+    const { auditAppiumScreen, createAppiumDriver } = await import('../../../examples/appium-adapter.mjs');
+
+    // 1. Android UiAutomator2 Appium client (catches HORIZONTAL_OVERFLOW in auditAppiumScreen)
+    const androidOverflowXml = `<?xml version="1.0" encoding="UTF-8"?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="root" class="android.widget.FrameLayout" package="com.example.shop" bounds="[0,0][1080,2400]">
+    <node index="0" text="Buy now" resource-id="com.example.shop:id/buy" class="android.widget.Button" clickable="true" bounds="[30,100][1260,240]" />
+  </node>
+</hierarchy>`;
+    const androidClient = {
+      capabilities: { platformName: 'Android' },
+      async getPageSource() { return androidOverflowXml; },
+    };
+    const androidAudit = await auditAppiumScreen(androidClient, { density: 3, screenWidthPx: 1080, screenHeightPx: 2400 });
+    assert.equal(androidAudit.ok, false);
+    assert.ok(androidAudit.findings.some((f) => f.kind === 'HORIZONTAL_OVERFLOW'));
+
+    // 2. iOS XCUITest Appium client running a multi-state .ui spec through createAppiumDriver()
+    let screen = 'Catalog';
+    const actions = [];
+    const iosClient = {
+      capabilities: { platformName: 'iOS' },
+      async execute(cmd, args) {
+        if (cmd === 'mobile: source') {
+          return screen === 'Catalog'
+            ? {
+                type: 'XCUIElementTypeApplication',
+                name: 'Shop',
+                rect: { x: 0, y: 0, width: 390, height: 844 },
+                children: [
+                  { type: 'XCUIElementTypeStaticText', name: 'Featured', label: 'Featured', rect: { x: 16, y: 60, width: 200, height: 32 }, isVisible: true },
+                  { type: 'XCUIElementTypeButton', name: 'Filter', label: 'Filter', rect: { x: 280, y: 60, width: 90, height: 44 }, isVisible: true },
+                ],
+              }
+            : {
+                type: 'XCUIElementTypeApplication',
+                name: 'Shop',
+                rect: { x: 0, y: 0, width: 390, height: 844 },
+                children: [
+                  { type: 'XCUIElementTypeSheet', name: 'Filters', label: 'Filters', rect: { x: 16, y: 200, width: 358, height: 300 }, isVisible: true },
+                  { type: 'XCUIElementTypeButton', name: 'Apply', label: 'Apply', rect: { x: 40, y: 420, width: 120, height: 44 }, isVisible: true },
+                ],
+              };
+        }
+        if (cmd === 'mobile: deepLink') {
+          actions.push({ cmd, url: args.url });
+          screen = 'Catalog';
+        }
+      },
+      async performActions(seq) {
+        actions.push({ cmd: 'performActions', seq });
+        screen = screen === 'Catalog' ? 'FilterSheet' : 'Catalog';
+      },
+      async releaseActions() {},
+      async takeScreenshot() { return ''; },
+    };
+
+    const iosSpec = `
+app Shop @ 390
+base "shop://"
+always: layout: strict
+state Catalog (open "catalog"):
+  see "Featured", button "Filter"
+  -> click|tap "Filter" => FilterSheet
+state FilterSheet:
+  see dialog "Filters", button "Apply"
+`;
+    const driver = createAppiumDriver(iosClient, { platform: 'ios', appId: 'com.example.shop' });
+    const runRes = await runStateflow(iosSpec, driver, { strategy: 'smart' });
+    assert.equal(runRes.ok, true);
+    assert.equal(runRes.platform, 'ios');
+    assert.equal(runRes.geometryTier, 'tier1-bounds');
+    assert.ok(actions.some((a) => a.cmd === 'performActions'));
+    assert.deepEqual(runRes.runs[0].skippedRules.map((s) => s.rule).sort(), ['CONTAINER_CLIP', 'GRID_ROW_CRUSH']);
+  });
 });

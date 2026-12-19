@@ -47,5 +47,6 @@ npx spatial-check audit http://127.0.0.1:3000/mobile-overflow.html --viewports 1
 | [checkout.html](scenes/checkout.html) | Multi-state checkout app for `checkout.ui` |
 | [dashboard.html](scenes/dashboard.html) | Multi-state SaaS dashboard for `dashboard.ui` |
 
-## Custom Non-Browser Adapter
+## Custom & Third-Party Adapters
+- [appium-adapter.mjs](appium-adapter.mjs) — Zero-dependency Appium 2 / WebdriverIO adapter for Android (`UiAutomator2` XML) and iOS (`XCUITest` WDA JSON), exposing `auditAppiumScreen(client, opts)` for direct layout checks inside existing Appium tests and `createAppiumDriver(client, opts)` for running `.ui` specs like [mobile-shop.ui](specs/mobile-shop.ui) via `runStateflow()`.
 - [origami-adapter.mjs](origami-adapter.mjs) — 67-line example converting an external desktop canvas graph (`origami-desktop`) into canonical `SpatialSnapshot[]`.
