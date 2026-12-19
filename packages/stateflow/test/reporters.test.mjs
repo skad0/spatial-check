@@ -6,7 +6,13 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { saveRecording } from '@spatial-check/core';
-import { formatStateflowHtmlReport, parseStateflow, runStateflow, runStateflowCli } from '../src/index.mjs';
+import {
+  formatStateflowHtmlReport,
+  formatStateflowJunitXml,
+  parseStateflow,
+  runStateflow,
+  runStateflowCli,
+} from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -269,6 +275,180 @@ describe('@spatial-check/stateflow HTML Visual Reporter (--html)', () => {
       );
       assert.equal(JSON.parse(repOut.text()).ok, true);
       assert.match(fs.readFileSync(replayHtml, 'utf8'), /sf-replay/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('@spatial-check/stateflow JUnit XML Reporter (--junit)', () => {
+  it('emits <testsuite> with step <testcase>, semantic/geometry/diff <failure>, screenshot/repro & Tier-1 <skipped>', () => {
+    const result = {
+      ok: false,
+      app: 'Checkout & Cart <v1>',
+      strategy: 'fuzz',
+      platform: 'android',
+      geometryTier: 'tier1-bounds',
+      durationMs: 125,
+      runs: [
+        {
+          name: 'fuzz-1',
+          entryState: 'Home',
+          ok: false,
+          skippedRules: [
+            { rule: 'CONTAINER_CLIP', reason: 'unsupported by driver tier "tier1-bounds" (android)' },
+            { rule: 'GRID_ROW_CRUSH', reason: 'unsupported by driver tier "tier1-bounds" (android)' },
+          ],
+          steps: [
+            {
+              state: 'Home',
+              via: 'entry',
+              ok: true,
+              semantics: { ok: true, checkedCount: 1, failures: [] },
+              audit: { ok: true, mode: 'audit', durationMs: 10, viewportsChecked: ['android-390'], findings: [] },
+              skippedRules: [],
+            },
+            {
+              state: 'PayModal',
+              via: 'tap "Pay & Go"',
+              ok: false,
+              semantics: {
+                ok: false,
+                checkedCount: 1,
+                failures: [{ kind: 'SEMANTIC_MISSING', message: 'see "Total" failed\x00' }],
+              },
+              audit: {
+                ok: false,
+                mode: 'audit',
+                durationMs: 15,
+                viewportsChecked: ['android-390'],
+                findings: [
+                  {
+                    kind: 'HORIZONTAL_OVERFLOW',
+                    severity: 'error',
+                    viewportId: 'android-390',
+                    nodeId: '#pay',
+                    message: 'overflow 24px',
+                    metrics: { overflowRightPx: 24 },
+                  },
+                ],
+              },
+              diff: {
+                ok: false,
+                mode: 'diff',
+                durationMs: 5,
+                viewportsChecked: ['android-390'],
+                findings: [
+                  {
+                    kind: 'ALIGNMENT_DRIFT',
+                    severity: 'error',
+                    viewportId: 'android-390',
+                    nodeId: '#row-1',
+                    message: 'drifted 6px',
+                    metrics: { driftPx: 6 },
+                  },
+                ],
+              },
+              screenshotPath: 'shots/pay-fail.png',
+              skippedRules: [],
+            },
+          ],
+        },
+      ],
+      shrunkRepro: {
+        originalLength: 7,
+        shrunkLength: 2,
+        run: {
+          entryState: 'Home',
+          transitions: [{ id: 'Home->PayModal#0', variant: 'tap "Pay & Go"', to: 'PayModal' }],
+        },
+      },
+    };
+
+    const xml = formatStateflowJunitXml(result);
+    assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n'));
+    assert.equal(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(xml), false);
+    // 2 steps + 2 skipped rules = 4 tests, 1 failed testcase, 2 skipped testcases
+    assert.match(
+      xml,
+      /<testsuite name="Checkout &amp; Cart &lt;v1&gt;" tests="4" failures="1" errors="0" skipped="2" time="0\.125">/,
+    );
+    assert.match(xml, /<testcase classname="fuzz-1" name="Home \(via: entry\)" time="0\.010" \/>/);
+    assert.match(xml, /<testcase classname="fuzz-1" name="PayModal \(via: tap &quot;Pay &amp; Go&quot;\)" time="0\.020">/);
+    assert.match(xml, /<failure type="SEMANTIC_MISSING"/);
+    assert.match(xml, /<failure type="HORIZONTAL_OVERFLOW"/);
+    assert.match(xml, /<failure type="DIFF:ALIGNMENT_DRIFT"/);
+    assert.match(xml, /Screenshot: shots\/pay-fail\.png/);
+    assert.match(xml, /Minimal repro \(shrunk 7 -&gt; 2 steps\)/);
+    assert.match(xml, /<testcase classname="fuzz-1" name="rule:CONTAINER_CLIP" time="0\.000">\n      <skipped message="unsupported by driver tier &quot;tier1-bounds&quot; \(android\)" \/>/);
+    assert.match(xml, /<testcase classname="fuzz-1" name="rule:GRID_ROW_CRUSH" time="0\.000">/);
+  });
+
+  it('CLI stateflow run --junit and stateflow replay --junit preserve stdout & exit codes', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-cli-junit-'));
+    try {
+      const runXml = path.join(tmpDir, 'run.xml');
+      const replayXml = path.join(tmpDir, 'replay.xml');
+      const recDir = path.join(tmpDir, 'rec');
+
+      const makeTier1Driver = () => {
+        let cur = 'Idle';
+        return {
+          capabilities: { platform: 'android', geometryTier: 'tier1-bounds' },
+          async start() {},
+          async stop() {},
+          async reset() { cur = 'Idle'; },
+          async perform(step) {
+            if (step.target?.text === 'Open broken menu') cur = 'BrokenMenu';
+            else if (step.target?.text === 'Fix menu') cur = 'FixedMenu';
+          },
+          async observeSemantics() {
+            const base = [
+              { role: 'button', name: 'Open broken menu', text: 'Open broken menu', visible: true },
+              { role: 'button', name: 'Fix menu', text: 'Fix menu', visible: true },
+            ];
+            if (cur !== 'Idle') {
+              base.push(
+                { role: 'menu', name: 'Action menu', text: '', visible: true },
+                { role: 'menuitem', name: 'Rename', text: 'Rename', visible: true },
+                { role: 'menuitem', name: 'Archive', text: 'Archive', visible: true },
+                { role: 'menuitem', name: 'Delete', text: 'Delete', visible: true },
+              );
+            }
+            return base;
+          },
+          async observeGeometry() {
+            return [{ viewportId: 'android-390', viewportWidthPx: 390, viewportHeightPx: 844, nodes: [] }];
+          },
+          async screenshot(p) { return p; },
+        };
+      };
+
+      const runOut = makeBuffer();
+      const code = await runStateflowCli(
+        ['run', journeySpec, '--compact', '--junit', runXml],
+        { stdout: runOut, stderr: makeBuffer(), createDriver: makeTier1Driver },
+      );
+      assert.equal(code, 0);
+      assert.equal(JSON.parse(runOut.text()).ok, true);
+      const xml = fs.readFileSync(runXml, 'utf8');
+      assert.match(xml, /<skipped message="unsupported by driver tier &quot;tier1-bounds&quot; \(android\)" \/>/);
+
+      saveRecording(recDir, {
+        name: 'sf-junit-replay',
+        steps: [{ name: 's1', snapshots: [{ viewportId: 'vp-390', viewportWidthPx: 390, viewportHeightPx: 844, nodes: [] }] }],
+      });
+      const repOut = makeBuffer();
+      assert.equal(
+        await runStateflowCli(['replay', recDir, '--compact', '--junit', replayXml], { stdout: repOut, stderr: makeBuffer() }),
+        0,
+      );
+      assert.match(fs.readFileSync(replayXml, 'utf8'), /sf-junit-replay:s1/);
+
+      assert.equal(
+        await runStateflowCli(['replay', recDir, '--junit'], { stdout: makeBuffer(), stderr: makeBuffer() }),
+        2,
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

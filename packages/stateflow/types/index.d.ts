@@ -111,6 +111,11 @@ export interface StateflowHtmlReportOptions {
   maxScreenshotBytes?: number;
 }
 
+export interface StateflowJunitOptions {
+  suiteName?: string;
+}
+
 export function formatStateflowReport(result: unknown): string;
 export function formatStateflowCompact(result: unknown, maxFailures?: number): string;
 export function formatStateflowHtmlReport(result: unknown, options?: StateflowHtmlReportOptions): string;
+export function formatStateflowJunitXml(result: unknown, options?: StateflowJunitOptions): string;

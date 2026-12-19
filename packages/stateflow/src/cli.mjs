@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { formatHtmlReport, formatReport, replayRecording } from '@spatial-check/core';
+import { formatHtmlReport, formatJunitXml, formatReport, replayRecording } from '@spatial-check/core';
 import { formatStateflowHtmlReport } from './html.mjs';
+import { formatStateflowJunitXml } from './junit.mjs';
 import { startStateflowMcpServer } from './mcp.mjs';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflowFile } from './parser.mjs';
@@ -15,10 +16,10 @@ import { formatStateflowCompact, formatStateflowReport, runStateflow } from './r
 const USAGE = `stateflow — Declarative .ui state-based testing & visual verification
 
 Usage:
-  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>]
+  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>]
   stateflow graph <spec.ui> [--mermaid|--ir|--plan] [--strategy smart|all-paths|explicit|fuzz] [--expand-aliases]
   stateflow validate <spec.ui> [--json]
-  stateflow replay <dir> [--json|--compact] [--html <out.html>]
+  stateflow replay <dir> [--json|--compact] [--html <out.html>] [--junit <out.xml>]
   stateflow mcp
 `;
 
@@ -143,6 +144,7 @@ export async function runStateflowCli(argv, io = {}) {
       return 2;
     }
     if (!validateFileFlag(flags, 'html', stderr)) return 2;
+    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
     const ir = parseStateflowFile(specFile, { expandVerbCombos: Boolean(flags['expand-aliases']) });
     if (flags['base-url']) ir.baseUrl = String(flags['base-url']);
 
@@ -168,6 +170,9 @@ export async function runStateflowCli(argv, io = {}) {
     if (flags.html) {
       writeReportFile(flags.html, formatStateflowHtmlReport(result, { ir }));
     }
+    if (flags.junit) {
+      writeReportFile(flags.junit, formatStateflowJunitXml(result));
+    }
 
     if (flags.json) {
       stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -186,9 +191,13 @@ export async function runStateflowCli(argv, io = {}) {
       return 2;
     }
     if (!validateFileFlag(flags, 'html', stderr)) return 2;
+    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
     const result = replayRecording(dir);
     if (flags.html) {
       writeReportFile(flags.html, formatHtmlReport(result, { title: result.name }));
+    }
+    if (flags.junit) {
+      writeReportFile(flags.junit, formatJunitXml(result, { suiteName: result.name }));
     }
     if (flags.json) {
       stdout.write(JSON.stringify(result, null, 2) + '\n');

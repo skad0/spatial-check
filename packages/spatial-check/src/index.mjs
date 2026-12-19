@@ -5,5 +5,6 @@ export { diff, DEFAULT_DIFF_OPTIONS } from './diff.mjs';
 export { saveRecording, replayRecording, record, replay } from './recordings.mjs';
 export { formatReport, formatCompactForAgent } from './format.mjs';
 export { formatHtmlReport } from './html.mjs';
+export { formatJunitXml } from './junit.mjs';
 export { captureDomSnapshot } from './probe.mjs';
 export { loadWasmEngine } from './wasm.mjs';

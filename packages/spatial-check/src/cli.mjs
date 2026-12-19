@@ -8,6 +8,7 @@ import { audit, roundPx } from './audit.mjs';
 import { diff } from './diff.mjs';
 import { formatCompactForAgent, formatReport } from './format.mjs';
 import { formatHtmlReport } from './html.mjs';
+import { formatJunitXml } from './junit.mjs';
 import { startMcpServer } from './mcp.mjs';
 import { auditPage, capture, launchChromium } from './playwright.mjs';
 import { replayRecording, saveRecording } from './recordings.mjs';
@@ -15,11 +16,11 @@ import { replayRecording, saveRecording } from './recordings.mjs';
 const USAGE = `spatial-check — Geometry-first visual verification
 
 Usage:
-  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>]
+  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>] [--junit <out.xml>]
   spatial-check capture <url> [--out <file.json>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>]
   spatial-check record <url> --out <dir> [--name <name>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--json]
-  spatial-check diff <before.json> <after.json> [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>]
-  spatial-check replay <dir> [--json|--compact] [--html <out.html>]
+  spatial-check diff <before.json> <after.json> [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>] [--junit <out.xml>]
+  spatial-check replay <dir> [--json|--compact] [--html <out.html>] [--junit <out.xml>]
   spatial-check mcp
 `;
 
@@ -133,6 +134,7 @@ export async function runCli(argv, io = {}) {
       return 2;
     }
     if (!validateFileFlag(flags, 'html', stderr)) return 2;
+    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
     const viewports = parseViewportsFlag(flags.viewports);
     const height = flags.height ? Number(flags.height) : 900;
     const minTargetPx = flags['min-target'] ? Number(flags['min-target']) : null;
@@ -158,6 +160,9 @@ export async function runCli(argv, io = {}) {
         writeReportFile(flags.html, formatHtmlReport(report, { snapshots, title: url }));
       } else {
         report = await auditPage(page, auditOpts);
+      }
+      if (flags.junit) {
+        writeReportFile(flags.junit, formatJunitXml(report, { suiteName: url }));
       }
       printOutput(report, flags, stdout);
       return shouldFail(report, flags['fail-on']) ? 1 : 0;
@@ -244,6 +249,7 @@ export async function runCli(argv, io = {}) {
       return 2;
     }
     if (!validateFileFlag(flags, 'html', stderr)) return 2;
+    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
     const beforeData = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
     const afterData = JSON.parse(fs.readFileSync(afterFile, 'utf8'));
     const report = diff(beforeData, afterData);
@@ -257,6 +263,12 @@ export async function runCli(argv, io = {}) {
         }),
       );
     }
+    if (flags.junit) {
+      writeReportFile(
+        flags.junit,
+        formatJunitXml(report, { suiteName: `spatial-check:diff:${path.basename(beforeFile)}->${path.basename(afterFile)}` }),
+      );
+    }
     printOutput(report, flags, stdout);
     return shouldFail(report, flags['fail-on']) ? 1 : 0;
   }
@@ -268,9 +280,13 @@ export async function runCli(argv, io = {}) {
       return 2;
     }
     if (!validateFileFlag(flags, 'html', stderr)) return 2;
+    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
     const result = replayRecording(dir);
     if (flags.html) {
       writeReportFile(flags.html, formatHtmlReport(result, { title: result.name }));
+    }
+    if (flags.junit) {
+      writeReportFile(flags.junit, formatJunitXml(result, { suiteName: result.name }));
     }
     if (flags.json) {
       stdout.write(JSON.stringify(result, null, 2) + '\n');

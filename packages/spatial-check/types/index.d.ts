@@ -216,9 +216,14 @@ export interface HtmlReportOptions {
   maxWireframeNodes?: number;
 }
 
+export interface JunitReportOptions {
+  suiteName?: string;
+}
+
 export function formatReport(report: SpatialReport): string;
 export function formatCompactForAgent(report: SpatialReport, maxFindings?: number): string;
 export function formatHtmlReport(report: SpatialReport | ReplayResult | JourneyResult, options?: HtmlReportOptions): string;
+export function formatJunitXml(report: SpatialReport | ReplayResult | JourneyResult, options?: JunitReportOptions): string;
 
 export function captureDomSnapshot(options?: ProbeOptions): SpatialSnapshot;
 export function capture(page: unknown, options?: CaptureOptions): Promise<SpatialSnapshot[]>;
