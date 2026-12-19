@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { replayRecording } from '../../spatial-check/src/index.mjs';
+import { createWebDriver } from '../../drivers/driver-web/src/index.mjs';
+import { parseStateflowFile, runStateflow, runStateflowCli } from '../src/index.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '../../..');
+const scenesDir = path.join(repoRoot, 'examples/scenes');
+const checkoutSpec = path.join(repoRoot, 'examples/specs/checkout.ui');
+const journeySpec = path.join(repoRoot, 'examples/specs/journey.ui');
+
+let server;
+let baseUrl;
+
+before(async () => {
+  server = http.createServer((req, res) => {
+    const reqPath = (req.url || '/').split('?')[0];
+    const safeName = path.basename(reqPath);
+    const full = path.join(scenesDir, safeName);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    fs.createReadStream(full).pipe(res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+describe('Stateflow Live Chromium E2E — Real .ui Specs Against Served HTML Apps', () => {
+  it('runs examples/specs/checkout.ui (smart strategy across 1280/768/390) with 0 defects and captures opt-in screenshot', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-e2e-checkout-'));
+    try {
+      const ir = parseStateflowFile(checkoutSpec);
+      ir.baseUrl = baseUrl;
+
+      const driver = createWebDriver();
+      const shotDir = path.join(tmpDir, 'shots');
+      const recDir = path.join(tmpDir, 'rec');
+      const result = await runStateflow(ir, driver, {
+        strategy: 'smart',
+        screenshotDir: shotDir,
+        recordDir: recDir,
+      });
+
+      assert.equal(
+        result.ok,
+        true,
+        `Expected checkout.ui to pass in real Chromium, got failures:\n${JSON.stringify(
+          result.runs.flatMap((r) => r.steps.filter((s) => !s.ok)),
+          null,
+          2,
+        )}`,
+      );
+      assert.equal(result.stats.coveredStates, 6);
+      assert.equal(result.stats.coveredTransitions, result.stats.reachableTransitions);
+      assert.ok(result.screenshotsCaptured >= 1, 'ConfirmDelete opt-in screenshot should be saved');
+      const pngs = fs.readdirSync(shotDir).filter((f) => f.endsWith('.png'));
+      assert.ok(pngs.length >= 1 && pngs.some((f) => f.includes('ConfirmDelete')));
+
+      // Offline replay of the live Chromium recording passes with 0 browser!
+      const replayed = replayRecording(recDir);
+      assert.equal(replayed.ok, true);
+      assert.ok(replayed.verifiedBlobs > 0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs examples/specs/journey.ui via CLI: smart catches POPOVER_CLIP + screenshot, clean_fix flow passes', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-e2e-journey-'));
+    try {
+      const shotDir = path.join(tmpDir, 'fail-shots');
+      let failBuf = '';
+      const failCode = await runStateflowCli(
+        ['run', journeySpec, '--base-url', baseUrl, '--screenshot-dir', shotDir, '--compact'],
+        {
+          stdout: { write: (s) => (failBuf += s) },
+          stderr: { write: () => {} },
+        },
+      );
+      assert.equal(failCode, 1);
+      const compact = JSON.parse(failBuf);
+      assert.equal(compact.ok, false);
+      assert.ok(compact.failures.some((f) => f.k === 'POPOVER_CLIP' && f.state === 'BrokenMenu'));
+      assert.ok(fs.readdirSync(shotDir).some((f) => f.includes('BrokenMenu') && f.endsWith('.png')));
+
+      let okBuf = '';
+      const okCode = await runStateflowCli(
+        ['run', journeySpec, '--base-url', baseUrl, '--strategy', 'explicit', '--flow', 'clean_fix', '--compact'],
+        {
+          stdout: { write: (s) => (okBuf += s) },
+          stderr: { write: () => {} },
+        },
+      );
+      assert.equal(okCode, 0);
+      assert.equal(JSON.parse(okBuf).ok, true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
