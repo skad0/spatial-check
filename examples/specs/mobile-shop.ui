@@ -1,0 +1,25 @@
+# Cross-platform mobile/responsive spec (works with Web, Android UIAutomator2 & iOS WDA drivers)
+app MobileShop @ 390
+base "shop://"
+import "./common.ui"
+
+always:
+  layout: strict
+
+state Catalog (open "catalog"):
+  see "Featured products", button "Filter"
+  -> swipe left on "Carousel"         => Catalog
+  -> scroll down                      => Catalog
+  -> click|tap "Filter"               => FilterSheet
+
+state FilterSheet:
+  see dialog "Filters", button "Apply"
+  -> fill "Max price" = "100" then confirm "Apply" => FilteredCatalog
+  -> press Escape | click|tap "Close"              => Catalog
+
+state FilteredCatalog:
+  see "Under $100"
+  -> click|tap "Reset"                => Catalog
+
+flow quick_filter:
+  Catalog -> FilterSheet -> FilteredCatalog

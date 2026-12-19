@@ -3,10 +3,11 @@
 This repository is operated as an **autonomous agentic engineering workspace**. No human-scrum ceremony is needed. Keep moving continuously across unblocked work.
 
 ## Source of Truth
-1. [DESIGN_SPEC.md](DESIGN_SPEC.md) — Architecture, `.ui` Stateflow DSL grammar, canonical `StateGraph` JSON IR, Driver Adapter contract, and phased roadmap.
-2. [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Active architectural/DSL decisions (`D-001`..`D-xxx`) and their exact downstream delivery issue mappings.
-3. [WORKFLOW.md](WORKFLOW.md) — Autonomous GitHub Issues/Milestones execution loop and **Decision-Change Propagation Protocol**.
-4. [ANALYSIS.md](ANALYSIS.md) — Ground-truth audit of the existing `spatial-check` engine (Rust vs. JS gaps and blind spots).
+1. [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) — Concise `.ui` Stateflow DSL syntax, verbs, multi-trigger aliases, rules & CLI/MCP reference.
+2. [DESIGN_SPEC.md](DESIGN_SPEC.md) — Layered architecture and capability-tiered `AppDriver` contract.
+3. [INTERFACE.md](INTERFACE.md) — Canonical `SpatialSnapshot`, `Finding`, shared thresholds, and unified v1 recording format.
+4. [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Active architectural/DSL decisions (`D-001`..`D-xxx`) and issue mappings.
+5. [WORKFLOW.md](WORKFLOW.md) — Autonomous GitHub Issues/Milestones execution loop and **Decision-Change Propagation Protocol**.
 
 ## Quick Execution Rules
 - **Pick work automatically:** Query the lowest open Milestone for open issues labeled `agent:ready` whose `Depends On` issues are all closed.

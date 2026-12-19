@@ -14,7 +14,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
 const scenesDir = path.join(repoRoot, 'examples/scenes');
 const checkoutSpec = path.join(repoRoot, 'examples/specs/checkout.ui');
+const dashboardSpec = path.join(repoRoot, 'examples/specs/dashboard.ui');
 const journeySpec = path.join(repoRoot, 'examples/specs/journey.ui');
+const mobileShopSpec = path.join(repoRoot, 'examples/specs/mobile-shop.ui');
 
 let server;
 let baseUrl;
@@ -108,6 +110,32 @@ describe('Stateflow Live Chromium E2E — Real .ui Specs Against Served HTML App
       );
       assert.equal(okCode, 0);
       assert.equal(JSON.parse(okBuf).ok, true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs examples/specs/dashboard.ui (with common.ui import) in real Chromium and validates mobile-shop.ui', async () => {
+    // Validate mobile-shop.ui (imports common.ui)
+    const mobileIr = parseStateflowFile(mobileShopSpec);
+    assert.equal(mobileIr.validation.valid, true, JSON.stringify(mobileIr.validation.errors));
+
+    // Run dashboard.ui live across 1280, 768, 390
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-e2e-dash-'));
+    try {
+      const ir = parseStateflowFile(dashboardSpec);
+      ir.baseUrl = baseUrl;
+      const result = await runStateflow(ir, createWebDriver(), {
+        strategy: 'smart',
+        screenshotDir: path.join(tmpDir, 'shots'),
+      });
+      assert.equal(
+        result.ok,
+        true,
+        `Expected dashboard.ui to pass, got: ${JSON.stringify(result.runs.flatMap((r) => r.steps.filter((s) => !s.ok)), null, 2)}`,
+      );
+      assert.equal(result.stats.coveredStates, 4);
+      assert.equal(result.stats.coveredTransitions, result.stats.reachableTransitions);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

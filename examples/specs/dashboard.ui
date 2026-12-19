@@ -1,0 +1,29 @@
+app Dashboard @ 1280, 768, 390
+base "http://127.0.0.1:3000"
+import "./common.ui"
+
+always:
+  layout: strict
+
+state Overview (open "/dashboard.html"):
+  see heading "Workspace Dashboard", "Overview metrics", button "Export CSV"
+  -> activate tab "Billing"     => Billing
+  -> activate button "Help"     => HelpOpen
+  -> activate "Export CSV"      => ExportModal
+
+state Billing:
+  see "Billing & invoices", "Team Pro"
+  keep: alignment
+  -> activate tab "Overview"    => Overview
+
+state HelpOpen:
+  see dialog "Help drawer", button "Close help"
+  -> press Escape | click|tap "Close help" => Overview
+
+state ExportModal:
+  see dialog "Export report", button "Download"
+  capture screenshot
+  -> press Escape | click|tap "Cancel" => Overview
+
+flow billing_and_export:
+  Overview -> Billing -> Overview -> ExportModal

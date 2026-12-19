@@ -1,0 +1,46 @@
+# Examples
+
+Runnable HTML bug scenes, multi-state apps, `.ui` Stateflow specs, companion hooks, and custom adapters.
+
+## `.ui` Stateflow Specs (`examples/specs/`)
+
+| File | Demonstrates |
+|---|---|
+| [checkout.ui](specs/checkout.ui) | Multi-state checkout app (`examples/scenes/checkout.html`) with `click\|tap`, `alias confirm = click \| tap \| press Enter`, `press Escape \| click outside`, `keep: alignment, gaps`, and `capture screenshot`. |
+| [dashboard.ui](specs/dashboard.ui) | Responsive SaaS dashboard (`examples/scenes/dashboard.html`) importing `common.ui`, checking KPI peer symmetry, tab switches, help drawer, and export modal. |
+| [journey.ui](specs/journey.ui) | Interactive popover-clip regression (`examples/scenes/journey.html`): catches `POPOVER_CLIP` on `BrokenMenu` and passes `clean_fix`. |
+| [mobile-shop.ui](specs/mobile-shop.ui) | Cross-platform Android/iOS/Mobile spec using `import "./common.ui"`, `swipe`, `scroll`, `fill`, `click\|tap`, and named `flow`. |
+| [common.ui](specs/common.ui) | Reusable shared `alias` and `always` rules imported by other specs. |
+| [checkout.hooks.mjs](specs/checkout.hooks.mjs) | Companion JS hooks (`--hooks`) invoked by `do seedCart(...)`. |
+
+### Quick Commands
+
+```sh
+# Validate any .ui spec or print its Mermaid state diagram
+node packages/stateflow/src/cli.mjs validate examples/specs/dashboard.ui
+node packages/stateflow/src/cli.mjs graph examples/specs/dashboard.ui --mermaid
+
+# Serve examples/scenes/ and run Stateflow against live Chromium
+npx serve -l 3000 examples/scenes &
+node packages/stateflow/src/cli.mjs run examples/specs/dashboard.ui --base-url http://127.0.0.1:3000 --compact
+node packages/stateflow/src/cli.mjs run examples/specs/checkout.ui --base-url http://127.0.0.1:3000 --record ./rec
+node packages/stateflow/src/cli.mjs replay ./rec
+```
+
+## HTML Layout Bug Scenes (`examples/scenes/`)
+
+| Scene | Expected Defect |
+|---|---|
+| [clean.html](scenes/clean.html) | None (`0` findings across `1280 / 768 / 390`) |
+| [mobile-overflow.html](scenes/mobile-overflow.html) | `HORIZONTAL_OVERFLOW` on `390px` |
+| [popover-clip.html](scenes/popover-clip.html) | `POPOVER_CLIP` (dropdown clipped by `overflow: hidden` header) |
+| [toolbar-clip.html](scenes/toolbar-clip.html) | `CONTAINER_CLIP` (fixed toolbar clips publish button) |
+| [sibling-overlap.html](scenes/sibling-overlap.html) | `UNINTENDED_OVERLAP` (negative margin subtitle overlapping heading) |
+| [grid-crush.html](scenes/grid-crush.html) | `GRID_ROW_CRUSH` (3-line heading exceeding fixed `48px` row track) |
+| [coincidental-align.html](scenes/coincidental-align.html) | `0` `ALIGNMENT_DRIFT` when unrelated header & footer share `x=48px` |
+| [journey.html](scenes/journey.html) | Multi-state `idle -> broken popover -> fixed` |
+| [checkout.html](scenes/checkout.html) | Multi-state checkout app for `checkout.ui` |
+| [dashboard.html](scenes/dashboard.html) | Multi-state SaaS dashboard for `dashboard.ui` |
+
+## Custom Non-Browser Adapter
+- [origami-adapter.mjs](origami-adapter.mjs) — 67-line example converting an external desktop canvas graph (`origami-desktop`) into canonical `SpatialSnapshot[]`.

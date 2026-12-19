@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workspace Dashboard — Stateflow Example Scene</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #111827; background: #f9fafb; padding: 20px; }
+    .app { max-width: 1024px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px 18px; }
+    .tabs { display: flex; gap: 8px; }
+    button { padding: 8px 14px; min-height: 36px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; cursor: pointer; font-size: 14px; }
+    button[aria-selected="true"], button.primary { background: #111827; color: #fff; border-color: #111827; }
+    .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .kpi { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+    .kpi .val { font-size: 22px; font-weight: 700; }
+    .panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 18px; display: none; flex-direction: column; gap: 10px; }
+    .panel.active { display: flex; }
+    .drawer { display: none; position: fixed; top: 16px; right: 16px; width: min(320px, calc(100vw - 32px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 18px; box-shadow: 0 12px 28px rgba(0,0,0,0.16); flex-direction: column; gap: 12px; z-index: 30; }
+    .drawer.open { display: flex; }
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.35); align-items: center; justify-content: center; z-index: 40; }
+    .modal-bg.open { display: flex; }
+    .modal { background: #fff; border-radius: 12px; padding: 20px; width: min(340px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; }
+    @media (max-width: 720px) { .kpis { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app" data-testid="dashboard-app">
+    <header data-testid="dash-header">
+      <h1>Workspace Dashboard</h1>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-overview" aria-selected="true">Overview</button>
+        <button role="tab" id="tab-billing" aria-selected="false">Billing</button>
+      </div>
+      <div class="tabs">
+        <button id="btn-export">Export CSV</button>
+        <button id="btn-help">Help</button>
+      </div>
+    </header>
+
+    <section class="kpis" data-testid="kpi-grid">
+      <article class="kpi" data-spatial-peer-group="kpis"><span>Active users</span><span class="val">1,420</span></article>
+      <article class="kpi" data-spatial-peer-group="kpis"><span>Conversion</span><span class="val">4.8%</span></article>
+      <article class="kpi" data-spatial-peer-group="kpis"><span>Latency p95</span><span class="val">32 ms</span></article>
+    </section>
+
+    <section class="panel active" id="panel-overview">
+      <h2>Overview metrics</h2>
+      <p>All layout checks passing across desktop, tablet, and mobile viewports.</p>
+    </section>
+
+    <section class="panel" id="panel-billing">
+      <h2>Billing &amp; invoices</h2>
+      <p>Current plan: Team Pro ($49/mo).</p>
+    </section>
+  </div>
+
+  <aside class="drawer" id="help-drawer" role="dialog" aria-label="Help drawer" data-testid="help-drawer">
+    <h2>Help &amp; Shortcuts</h2>
+    <p>Press Escape to close this panel.</p>
+    <button id="btn-close-help">Close help</button>
+  </aside>
+
+  <div class="modal-bg" id="export-bg">
+    <div class="modal" role="dialog" aria-label="Export report" data-testid="export-modal">
+      <h2>Export report</h2>
+      <p>Download the current workspace snapshot as CSV.</p>
+      <div class="tabs">
+        <button id="btn-cancel-export">Cancel</button>
+        <button class="primary" id="btn-confirm-export">Download</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tabOverview = document.getElementById('tab-overview');
+    const tabBilling = document.getElementById('tab-billing');
+    const panelOverview = document.getElementById('panel-overview');
+    const panelBilling = document.getElementById('panel-billing');
+    const helpDrawer = document.getElementById('help-drawer');
+    const exportBg = document.getElementById('export-bg');
+
+    const selectTab = (which) => {
+      const ov = which === 'overview';
+      tabOverview.setAttribute('aria-selected', String(ov));
+      tabBilling.setAttribute('aria-selected', String(!ov));
+      panelOverview.classList.toggle('active', ov);
+      panelBilling.classList.toggle('active', !ov);
+    };
+    tabOverview.addEventListener('click', () => selectTab('overview'));
+    tabBilling.addEventListener('click', () => selectTab('billing'));
+    document.getElementById('btn-help').addEventListener('click', () => helpDrawer.classList.add('open'));
+    document.getElementById('btn-close-help').addEventListener('click', () => helpDrawer.classList.remove('open'));
+    document.getElementById('btn-export').addEventListener('click', () => exportBg.classList.add('open'));
+    document.getElementById('btn-cancel-export').addEventListener('click', () => exportBg.classList.remove('open'));
+    document.getElementById('btn-confirm-export').addEventListener('click', () => exportBg.classList.remove('open'));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        helpDrawer.classList.remove('open');
+        exportBg.classList.remove('open');
+      }
+    });
+  </script>
+</body>
+</html>
