@@ -14,7 +14,9 @@
     "./mermaid": "./src/mermaid.mjs",
     "./planner": "./src/planner.mjs",
     "./driver": "./src/driver.mjs",
-    "./runner": "./src/runner.mjs"
+    "./runner": "./src/runner.mjs",
+    "./cli": "./src/cli.mjs",
+    "./mcp": "./src/mcp.mjs"
   },
   "engines": {
     "node": ">=20.0.0"

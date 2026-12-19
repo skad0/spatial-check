@@ -1,0 +1,21 @@
+app ActionMenuJourney @ 1280, 390
+base "http://127.0.0.1:3000"
+
+always:
+  layout: strict
+  tap >= 24px
+
+state Idle (open "/journey.html"):
+  see button "Open broken menu", button "Fix menu"
+  -> click|tap "Open broken menu" => BrokenMenu
+  -> click|tap "Fix menu"         => FixedMenu
+
+state BrokenMenu:
+  see menu ["Rename", "Archive", "Delete"]
+  -> click|tap "Fix menu"         => FixedMenu
+
+state FixedMenu:
+  see menu ["Rename", "Archive", "Delete"]
+
+flow clean_fix:
+  Idle -> FixedMenu

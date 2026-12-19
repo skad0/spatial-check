@@ -1,0 +1,46 @@
+app Checkout @ 1280, 768, 390
+base "http://127.0.0.1:3000"
+
+always:
+  layout: no-overflow, no-overlap, no-clip, no-popover-clip, symmetric-peers, no-grid-crush
+  tap >= 24px
+  forbid /comp-[a-z0-9-]+|\{\{[^}]+\}\}/i
+
+alias activate = click | tap
+alias confirm  = click | tap | press Enter
+
+state Idle (open "/checkout.html"):
+  see "Order summary", button "Pay now"
+  not see "Something went wrong"
+  -> click|tap "Actions"                              => MenuOpen
+  -> activate "Expand details"                        => DetailsOpen
+  -> fill "Promo code" = "SAVE20" then confirm "Apply" => PromoApplied
+
+state MenuOpen:
+  see menu ["Edit invoice", "Duplicate", "Delete"]
+  keep: alignment, gaps
+  -> press Escape | click outside                     => Idle
+  -> click|tap "Delete"                               => ConfirmDelete
+
+state ConfirmDelete:
+  see dialog "Delete invoice?", button "Confirm"
+  capture screenshot
+  -> click|tap "Cancel"                               => Idle
+
+state DetailsOpen:
+  see "Shipping breakdown"
+  keep: alignment
+  -> click|tap "Actions"                              => DetailsAndMenu
+  -> click|tap "Collapse details"                     => Idle
+
+state DetailsAndMenu:
+  see "Shipping breakdown", menu ["Edit invoice", "Delete"]
+  -> press Escape                                     => DetailsOpen
+
+state PromoApplied:
+  see "20% discount applied"
+  keep: alignment, gaps
+  -> activate "Expand details"                        => DetailsOpen
+
+flow happy_promo:
+  Idle -> PromoApplied -> DetailsOpen
