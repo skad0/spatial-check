@@ -96,20 +96,23 @@ pub struct RecordedJourney {
 #[serde(rename_all = "camelCase")]
 pub struct RecordedStepManifest {
     pub name: String,
+    #[serde(rename = "snapshotHashes", alias = "snapshotBlobs")]
     pub snapshot_blobs: Vec<String>,
     #[serde(default)]
     pub expected_findings: Vec<Finding>,
 }
 
-/// On-disk `journey.json` manifest.
+/// On-disk `journey.json` manifest (unified v1 schema shared with JS).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordedJourneyManifest {
+    #[serde(rename = "schemaVersion", alias = "version")]
     pub version: u32,
+    #[serde(rename = "name", alias = "id")]
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(default)]
+    #[serde(default, rename = "rules", alias = "auditOptions")]
     pub audit_options: AuditOptions,
     pub steps: Vec<RecordedStepManifest>,
 }
@@ -390,7 +393,7 @@ fn read_regular_file_string(path: &Path) -> Result<String, RecordingError> {
 
 fn write_blob_atomic(blobs_dir: &Path, content: &str) -> Result<String, RecordingError> {
     let sha = sha256_hex(content.as_bytes());
-    let target = blobs_dir.join(&sha);
+    let target = blobs_dir.join(format!("{sha}.json"));
     ensure_not_symlink(&target)?;
     if let Ok(existing) = fs::read_to_string(&target)
         && sha256_hex(existing.as_bytes()) == sha
@@ -405,7 +408,13 @@ fn read_verified_blob(blobs_dir: &Path, sha: &str) -> Result<String, RecordingEr
     if !is_valid_sha256_hex(sha) {
         return Err(RecordingError::InvalidBlobHash(sha.to_string()));
     }
-    let path = blobs_dir.join(sha);
+    let json_path = blobs_dir.join(format!("{sha}.json"));
+    let legacy_path = blobs_dir.join(sha);
+    let path = if fs::symlink_metadata(&json_path).is_ok() {
+        json_path
+    } else {
+        legacy_path
+    };
     let content = read_regular_file_string(&path)?;
     let actual = sha256_hex(content.as_bytes());
     if actual != sha {

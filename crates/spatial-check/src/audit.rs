@@ -92,7 +92,7 @@ fn audit_snapshot(
         .map(|n| (n.id.as_str(), n))
         .collect();
 
-    check_horizontal_overflow(snapshot, vp_id, opts, out);
+    check_horizontal_overflow(snapshot, vp_id, &node_map, opts, out);
     check_unintended_overlap(snapshot, vp_id, opts, out);
     check_container_clip(snapshot, vp_id, &node_map, opts, out);
     check_popover_clip(snapshot, vp_id, &node_map, opts, out);
@@ -105,6 +105,7 @@ fn audit_snapshot(
 fn check_horizontal_overflow(
     snapshot: &SpatialSnapshot,
     vp_id: &str,
+    node_map: &HashMap<&str, &SpatialNode>,
     opts: &AuditOptions,
     out: &mut Vec<Finding>,
 ) {
@@ -117,6 +118,31 @@ fn check_horizontal_overflow(
             || node.is_popover
             || (node.rect.w <= 0.0 && node.rect.h <= 0.0)
         {
+            continue;
+        }
+        // Skip descendants contained inside an overflow-x hidden/clip/auto/scroll ancestor (matches JS).
+        let mut contained = false;
+        let mut cur_parent = node.parent_id.as_deref();
+        let mut guard = 0usize;
+        while let Some(pid) = cur_parent {
+            if guard >= 64 {
+                break;
+            }
+            guard += 1;
+            let Some(&anc) = node_map.get(pid) else {
+                break;
+            };
+            let ox = anc.overflow_x.trim();
+            let o = anc.overflow.trim();
+            let is_contained = matches!(ox, "hidden" | "clip" | "auto" | "scroll")
+                || matches!(o, "hidden" | "clip" | "auto" | "scroll");
+            if is_contained {
+                contained = true;
+                break;
+            }
+            cur_parent = anc.parent_id.as_deref();
+        }
+        if contained {
             continue;
         }
         let right_overflow = (node.rect.right() - snapshot.viewport_width_px).max(0.0);

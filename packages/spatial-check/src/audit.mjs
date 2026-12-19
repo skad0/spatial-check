@@ -55,9 +55,22 @@ function isRuleEnabled(kind, rulesOption) {
   return true;
 }
 
-function normalizeSnapshots(snapshots) {
-  if (!snapshots) return [];
-  return Array.isArray(snapshots) ? snapshots : [snapshots];
+export function isNodeIgnored(node, ignoreSet, ignoreSelectors) {
+  if (node.ignored) return true;
+  if (ignoreSet && ignoreSet.has(node.id)) return true;
+  if (ignoreSelectors && ignoreSelectors.length > 0) {
+    for (const sel of ignoreSelectors) {
+      if (sel && (node.id === sel || node.id.includes(sel))) return true;
+    }
+  }
+  return false;
+}
+
+export function normalizeAuditOptions(options = {}) {
+  const opts = { ...DEFAULT_AUDIT_OPTIONS, ...options };
+  const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
+  const ignoreSelectors = Array.isArray(opts.ignoreSelectors) ? opts.ignoreSelectors.filter(Boolean) : [];
+  return { ...opts, ignoreSet, ignoreSelectors };
 }
 
 function compilePatterns(forbiddenText) {
@@ -96,7 +109,7 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
   const groups = new Map();
 
   for (const n of snapshot.nodes || []) {
-    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (n.isFloating || n.isPopover) continue;
     // Allow both leaf siblings and non-leaf container siblings (e.g. overlapping cards/sections),
     // while skipping inline non-leaf wrappers whose multi-line bounding boxes legitimately intersect.
@@ -142,13 +155,14 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
 export function detectHorizontalOverflows(snapshot, opts = {}) {
   const tolerancePx = opts.tolerancePx ?? DEFAULT_AUDIT_OPTIONS.tolerancePx;
   const ignoreSet = opts.ignoreSet ?? null;
+  const ignoreSelectors = opts.ignoreSelectors ?? null;
   const nodes = snapshot.nodes || [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const vpW = snapshot.viewportWidthPx;
   const hits = [];
 
   for (const n of nodes) {
-    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (isNodeIgnored(n, ignoreSet, ignoreSelectors)) continue;
     if (n.isPopover) continue;
     if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
 
@@ -193,7 +207,7 @@ export function detectPopoverClips(snapshot, opts = {}) {
   const clippingAncestorIds = new Set();
 
   for (const n of nodes) {
-    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (!n.isPopover || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
 
     // 1. Check overflow: hidden/clip ancestors
@@ -258,7 +272,7 @@ export function detectContainerClips(snapshot, opts = {}) {
   const childrenByParent = new Map();
 
   for (const n of nodes) {
-    if (!n.parentId || n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (!n.parentId || isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     let list = childrenByParent.get(n.parentId);
     if (!list) {
       list = [];
@@ -269,7 +283,7 @@ export function detectContainerClips(snapshot, opts = {}) {
 
   const hits = [];
   for (const n of nodes) {
-    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
     const clipX = isClipAxis(n.overflowX, n.overflow);
     const clipY = isClipAxis(n.overflowY, n.overflow);
@@ -326,7 +340,7 @@ export function detectGridRowCrushes(snapshot, opts = {}) {
   const hits = [];
 
   for (const n of snapshot.nodes || []) {
-    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (typeof n.gridRowTrackPx !== 'number' || n.gridRowTrackPx <= 0) continue;
     if (!n.rect) continue;
     const scrollsY = isScrollAxis(n.overflowY, n.overflow);
@@ -353,7 +367,7 @@ export function detectPeerAsymmetries(snapshot, opts = {}) {
   const groups = new Map();
 
   for (const n of snapshot.nodes || []) {
-    if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+    if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (!n.peerGroup || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
     const key = `${n.parentId ?? ''}::${n.peerGroup}`;
     let list = groups.get(key);
@@ -419,10 +433,10 @@ export function detectPeerAsymmetries(snapshot, opts = {}) {
 
 export function audit(snapshots, options = {}) {
   const t0 = performance.now();
-  const list = normalizeSnapshots(snapshots);
-  const opts = { ...DEFAULT_AUDIT_OPTIONS, ...options };
-  const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
-  const checkOpts = { ...opts, ignoreSet };
+  const list = !snapshots ? [] : Array.isArray(snapshots) ? snapshots : [snapshots];
+  const checkOpts = normalizeAuditOptions(options);
+  const opts = checkOpts;
+  const ignoreSet = checkOpts.ignoreSet;
   const findings = [];
   const viewportsChecked = [];
 
@@ -571,7 +585,7 @@ export function audit(snapshots, options = {}) {
     // 7. TARGET_TOO_SMALL (opt-in)
     if (minTargetPx !== null && isRuleEnabled('TARGET_TOO_SMALL', opts.rules)) {
       for (const n of snapshot.nodes || []) {
-        if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+        if (isNodeIgnored(n, ignoreSet, checkOpts.ignoreSelectors)) continue;
         if (!n.isInteractive || !n.rect) continue;
         if (n.rect.w < minTargetPx || n.rect.h < minTargetPx) {
           findings.push({
@@ -593,7 +607,7 @@ export function audit(snapshots, options = {}) {
     // 8. FORBIDDEN_TEXT (opt-in)
     if (forbiddenPatterns.length > 0 && isRuleEnabled('FORBIDDEN_TEXT', opts.rules)) {
       for (const n of snapshot.nodes || []) {
-        if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
+        if (isNodeIgnored(n, ignoreSet, checkOpts.ignoreSelectors)) continue;
         if (!n.textSnippet) continue;
         for (const pat of forbiddenPatterns) {
           const match = pat.test(n.textSnippet);

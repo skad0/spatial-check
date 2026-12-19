@@ -9,6 +9,7 @@ import {
   detectPeerAsymmetries,
   detectPopoverClips,
   detectSiblingOverlaps,
+  isNodeIgnored,
   roundPx,
   sortFindings,
 } from './audit.mjs';
@@ -75,13 +76,28 @@ function pairKey(aId, bId) {
   return aId < bId ? `${aId}\0${bId}` : `${bId}\0${aId}`;
 }
 
+function normalizeDiffOptions(options = {}) {
+  const mapped = { ...options };
+  // Accept canonical Rust DiffOptions aliases transparently
+  if (mapped.maxGapProximityPx !== undefined && mapped.proximityMaxPx === undefined) mapped.proximityMaxPx = mapped.maxGapProximityPx;
+  if (mapped.minPerpOverlapRatio !== undefined && mapped.perpOverlapMin === undefined) mapped.perpOverlapMin = mapped.minPerpOverlapRatio;
+  if (mapped.alignBeforeTolerancePx !== undefined && mapped.alignBeforeTolPx === undefined) mapped.alignBeforeTolPx = mapped.alignBeforeTolerancePx;
+  if (mapped.alignMaxDistancePx !== undefined && mapped.alignMaxDistPx === undefined) mapped.alignMaxDistPx = mapped.alignMaxDistancePx;
+  if (mapped.minGapBeforePx !== undefined && mapped.gapMinBeforePx === undefined) mapped.gapMinBeforePx = mapped.minGapBeforePx;
+  if (mapped.overflowTolPx !== undefined && mapped.tolerancePx === undefined) mapped.tolerancePx = mapped.overflowTolPx;
+  const opts = { ...DEFAULT_DIFF_OPTIONS, ...mapped };
+  const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
+  const ignoreSelectors = Array.isArray(opts.ignoreSelectors) ? opts.ignoreSelectors.filter(Boolean) : [];
+  return { ...opts, ignoreSet, ignoreSelectors };
+}
+
 export function diff(before, after, options = {}) {
   const t0 = performance.now();
   const beforeList = normalizeSnapshots(before);
   const afterList = normalizeSnapshots(after);
-  const opts = { ...DEFAULT_DIFF_OPTIONS, ...options };
-  const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
-  const checkOpts = { ...opts, ignoreSet };
+  const checkOpts = normalizeDiffOptions(options);
+  const opts = checkOpts;
+  const ignoreSet = checkOpts.ignoreSet;
   const findings = [];
   const viewportsChecked = [];
 
@@ -124,7 +140,7 @@ export function diff(before, after, options = {}) {
     for (const [id, aNode] of afterById) {
       const bNode = beforeById.get(id);
       if (!bNode) continue;
-      if (aNode.ignored || bNode.ignored || (ignoreSet && ignoreSet.has(id))) continue;
+      if (isNodeIgnored(aNode, ignoreSet, checkOpts.ignoreSelectors) || isNodeIgnored(bNode, ignoreSet, checkOpts.ignoreSelectors)) continue;
       if (aNode.isFloating || bNode.isFloating || aNode.isPopover || bNode.isPopover) continue;
       if (!aNode.parentId || aNode.parentId !== bNode.parentId) continue;
       if (!aNode.rect || !bNode.rect || aNode.rect.w <= 0 || aNode.rect.h <= 0 || bNode.rect.w <= 0 || bNode.rect.h <= 0) {

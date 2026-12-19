@@ -1,5 +1,6 @@
 // SHA-256 content-addressed spatial recordings & offline deterministic replay.
-// Includes strict path-traversal and symlink checks.
+// Includes strict path-traversal, symlink guards, and atomic temp+fsync+rename writes.
+// Canonical v1 manifest & blobs/<sha256>.json format shared with crates/spatial-check.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -8,6 +9,7 @@ import { audit, roundPx } from './audit.mjs';
 import { diff } from './diff.mjs';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
+let tmpSeq = 0;
 
 function assertSafePath(targetPath, baseDir = null) {
   const resolved = path.resolve(targetPath);
@@ -17,11 +19,13 @@ function assertSafePath(targetPath, baseDir = null) {
       throw new Error(`Path traversal rejected: ${targetPath}`);
     }
   }
-  if (fs.existsSync(resolved)) {
+  try {
     const st = fs.lstatSync(resolved);
     if (st.isSymbolicLink()) {
       throw new Error(`Symlink rejected in recording path: ${resolved}`);
     }
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
   }
   return resolved;
 }
@@ -39,12 +43,73 @@ function assertNoSymlinkChain(rootDir, relativeSegments) {
   return cur;
 }
 
+function atomicWriteNoSymlink(targetPath, baseDir, content) {
+  const safeTarget = assertSafePath(targetPath, baseDir);
+  const parentDir = path.dirname(safeTarget);
+  assertSafePath(parentDir, baseDir);
+
+  const tmpName = `.spatial-tmp-${process.pid}-${tmpSeq++}-${path.basename(safeTarget)}`;
+  const tmpPath = path.join(parentDir, tmpName);
+  let fd = null;
+  try {
+    fd = fs.openSync(tmpPath, 'wx', 0o644);
+    fs.writeFileSync(fd, content, 'utf8');
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    // Re-check target right before rename to close symlink swap window
+    assertSafePath(safeTarget, baseDir);
+    fs.renameSync(tmpPath, safeTarget);
+  } catch (err) {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+}
+
 function sha256Hex(str) {
   return crypto.createHash('sha256').update(str, 'utf8').digest('hex');
 }
 
 function canonicalJson(value) {
   return JSON.stringify(value, null, 2) + '\n';
+}
+
+function findingSignature(f) {
+  return `${f.viewportId || ''}|${f.kind}|${f.severity || 'error'}|${f.nodeId || ''}|${f.secondaryNodeId || ''}`;
+}
+
+function compareExpectedFindings(expected, actual) {
+  const expCounts = new Map();
+  for (const f of expected) {
+    const sig = findingSignature(f);
+    expCounts.set(sig, (expCounts.get(sig) || 0) + 1);
+  }
+  const actCounts = new Map();
+  for (const f of actual) {
+    const sig = findingSignature(f);
+    actCounts.set(sig, (actCounts.get(sig) || 0) + 1);
+  }
+  const mismatches = [];
+  for (const [sig, expN] of expCounts) {
+    const actN = actCounts.get(sig) || 0;
+    if (actN < expN) mismatches.push(`missing expected finding (${expN - actN}x): ${sig}`);
+  }
+  for (const [sig, actN] of actCounts) {
+    const expN = expCounts.get(sig) || 0;
+    if (actN > expN) mismatches.push(`unexpected finding (${actN - expN}x): ${sig}`);
+  }
+  return mismatches;
 }
 
 export function saveRecording(dir, journey) {
@@ -62,7 +127,7 @@ export function saveRecording(dir, journey) {
   const rawSteps = Array.isArray(journey?.steps)
     ? journey.steps
     : Array.isArray(journey?.snapshots)
-      ? [{ name: journey.name || 'default', snapshots: journey.snapshots }]
+      ? [{ name: journey.name || journey.id || 'default', snapshots: journey.snapshots }]
       : Array.isArray(journey)
         ? [{ name: 'default', snapshots: journey }]
         : [];
@@ -78,7 +143,7 @@ export function saveRecording(dir, journey) {
       const hash = sha256Hex(payload);
       const blobPath = assertNoSymlinkChain(blobsDir, [`${hash}.json`]);
       if (!fs.existsSync(blobPath)) {
-        fs.writeFileSync(blobPath, payload, 'utf8');
+        atomicWriteNoSymlink(blobPath, blobsDir, payload);
       }
       writtenHashes.add(hash);
       snapshotHashes.push(hash);
@@ -87,20 +152,23 @@ export function saveRecording(dir, journey) {
       name: step.name || `step-${manifestSteps.length + 1}`,
       snapshotHashes,
       ...(step.diffFromPrev ? { diffFromPrev: true } : {}),
+      ...(Array.isArray(step.expectedFindings) ? { expectedFindings: step.expectedFindings } : {}),
     });
   }
 
+  const rules = journey?.rules || journey?.auditOptions || null;
   const manifest = {
     schemaVersion: 1,
-    name: journey?.name || 'spatial-journey',
+    name: journey?.name || journey?.id || 'spatial-journey',
     createdAt: journey?.createdAt || new Date().toISOString(),
     ...(journey?.url ? { url: journey.url } : {}),
-    ...(journey?.rules ? { rules: journey.rules } : {}),
+    ...(journey?.description ? { description: journey.description } : {}),
+    ...(rules ? { rules } : {}),
     steps: manifestSteps,
   };
 
   const manifestPath = assertNoSymlinkChain(rootDir, ['journey.json']);
-  fs.writeFileSync(manifestPath, canonicalJson(manifest), 'utf8');
+  atomicWriteNoSymlink(manifestPath, rootDir, canonicalJson(manifest));
 
   return {
     dir: rootDir,
@@ -129,7 +197,7 @@ export function replayRecording(dir, options = {}) {
     throw new Error(`Invalid journey.json manifest in ${rootDir}`);
   }
 
-  const mergedRules = { ...(manifest.rules || {}), ...(options || {}) };
+  const mergedRules = { ...(manifest.rules || manifest.auditOptions || {}), ...(options || {}) };
   const steps = [];
   let prevSnapshots = null;
   let totalFindings = 0;
@@ -137,16 +205,27 @@ export function replayRecording(dir, options = {}) {
   let verifiedBlobs = 0;
 
   for (const stepDef of manifest.steps) {
-    const hashes = Array.isArray(stepDef.snapshotHashes) ? stepDef.snapshotHashes : [];
+    // Support both canonical `snapshotHashes` and legacy Rust `snapshotBlobs`
+    const hashes = Array.isArray(stepDef.snapshotHashes)
+      ? stepDef.snapshotHashes
+      : Array.isArray(stepDef.snapshotBlobs)
+        ? stepDef.snapshotBlobs
+        : [];
     const snapshots = [];
 
     for (const hash of hashes) {
       if (typeof hash !== 'string' || !SHA256_RE.test(hash)) {
         throw new Error(`Invalid SHA-256 blob hash rejected: ${String(hash)}`);
       }
-      const blobPath = assertNoSymlinkChain(blobsDir, [`${hash}.json`]);
+      // Prefer canonical `blobs/<sha256>.json`, fallback to legacy Rust `blobs/<sha256>`
+      let blobPath = assertNoSymlinkChain(blobsDir, [`${hash}.json`]);
       if (!fs.existsSync(blobPath)) {
-        throw new Error(`Missing recording blob: ${hash}.json`);
+        const legacyPath = assertNoSymlinkChain(blobsDir, [hash]);
+        if (fs.existsSync(legacyPath)) {
+          blobPath = legacyPath;
+        } else {
+          throw new Error(`Missing recording blob: ${hash}.json`);
+        }
       }
       const raw = fs.readFileSync(blobPath, 'utf8');
       const actualHash = sha256Hex(raw);
@@ -159,7 +238,11 @@ export function replayRecording(dir, options = {}) {
 
     const auditReport = audit(snapshots, mergedRules);
     const diffReport = stepDef.diffFromPrev && prevSnapshots ? diff(prevSnapshots, snapshots, mergedRules) : null;
-    const stepOk = auditReport.ok && (!diffReport || diffReport.ok);
+    const hasExpected = Array.isArray(stepDef.expectedFindings);
+    const mismatches = hasExpected ? compareExpectedFindings(stepDef.expectedFindings, auditReport.findings) : [];
+    const stepOk = hasExpected
+      ? mismatches.length === 0 && (!diffReport || diffReport.ok)
+      : auditReport.ok && (!diffReport || diffReport.ok);
     if (!stepOk) allOk = false;
     totalFindings += auditReport.findings.length + (diffReport ? diffReport.findings.length : 0);
 
@@ -169,13 +252,14 @@ export function replayRecording(dir, options = {}) {
       snapshots,
       audit: auditReport,
       ...(diffReport ? { diff: diffReport } : {}),
+      ...(hasExpected ? { mismatches } : {}),
     });
     prevSnapshots = snapshots;
   }
 
   return {
     ok: allOk,
-    name: manifest.name || 'spatial-journey',
+    name: manifest.name || manifest.id || 'spatial-journey',
     dir: rootDir,
     verifiedBlobs,
     totalFindings,

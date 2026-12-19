@@ -97,3 +97,22 @@ interface SpatialReport {
 }
 ```
 Every `Finding` includes `{ kind, severity, viewportId, nodeId, secondaryNodeId?, message, metrics }`, keeping reports compact (~300–500 tokens for AI agents) and deterministic across Rust & JS.
+
+---
+
+## 4. Canonical Defaults & Unified Recording Format (v1)
+
+### Shared Default Thresholds
+- `tolerancePx` / `overflowTolPx`: `2`
+- `overlapFloorPx`: `2`
+- `clipTolPx`: `2`
+- `noiseFloorPx`: `3`
+- `peerAsymmetryPx`: `8`
+- `minGapPx` (`diff`): `2`
+- `gapMinBeforePx` / `minGapBeforePx`: `8`
+- `proximityMaxPx` / `maxGapProximityPx`: `96`
+- `alignMaxDistPx` / `alignMaxDistancePx`: `64`
+
+### Unified Recording Layout (`saveRecording` / `replayRecording`)
+- `blobs/<sha256>.json` — content-addressed UTF-8 JSON for each `SpatialSnapshot` (written atomically via temp-file + `fsync` + `rename` with symlink guards).
+- `journey.json` — manifest with `{ schemaVersion: 1, name, createdAt?, description?, rules?, steps: [{ name, snapshotHashes, diffFromPrev?, expectedFindings? }] }`. Both JS and Rust also accept legacy aliases (`version`, `id`, `auditOptions`, `snapshotBlobs`, and extensionless `blobs/<sha256>`) on read.

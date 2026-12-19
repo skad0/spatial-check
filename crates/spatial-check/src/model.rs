@@ -281,6 +281,7 @@ impl FindingKind {
 #[serde(rename_all = "camelCase")]
 pub enum Severity {
     Error,
+    #[serde(rename = "warning", alias = "warn")]
     Warn,
 }
 
@@ -327,7 +328,7 @@ fn default_overlap_floor_px() -> f64 {
 }
 
 fn default_clip_tol_px() -> f64 {
-    3.0
+    2.0
 }
 
 fn default_noise_floor_px() -> f64 {
@@ -335,7 +336,7 @@ fn default_noise_floor_px() -> f64 {
 }
 
 fn default_peer_asymmetry_px() -> f64 {
-    4.0
+    8.0
 }
 
 fn default_peer_band_tol_px() -> f64 {
@@ -362,7 +363,7 @@ pub struct AuditOptions {
     pub min_target_px: Option<f64>,
     #[serde(default)]
     pub forbidden_text: Vec<String>,
-    #[serde(default)]
+    #[serde(default, alias = "ignoreIds")]
     pub ignore_selectors: Vec<String>,
 }
 
@@ -403,7 +404,7 @@ fn default_min_gap_before_px() -> f64 {
 }
 
 fn default_min_gap_px() -> f64 {
-    4.0
+    2.0
 }
 
 fn default_gap_collapse_ratio() -> f64 {
@@ -414,19 +415,19 @@ fn default_gap_collapse_ratio() -> f64 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffOptions {
-    #[serde(default = "default_max_gap_proximity_px")]
+    #[serde(default = "default_max_gap_proximity_px", alias = "proximityMaxPx")]
     pub max_gap_proximity_px: f64,
-    #[serde(default = "default_min_perp_overlap_ratio")]
+    #[serde(default = "default_min_perp_overlap_ratio", alias = "perpOverlapMin")]
     pub min_perp_overlap_ratio: f64,
-    #[serde(default = "default_align_before_tolerance_px")]
+    #[serde(default = "default_align_before_tolerance_px", alias = "alignBeforeTolPx")]
     pub align_before_tolerance_px: f64,
-    #[serde(default = "default_align_max_distance_px")]
+    #[serde(default = "default_align_max_distance_px", alias = "alignMaxDistPx")]
     pub align_max_distance_px: f64,
     #[serde(default = "default_noise_floor_px")]
     pub noise_floor_px: f64,
     #[serde(default = "default_overlap_floor_px")]
     pub overlap_floor_px: f64,
-    #[serde(default = "default_min_gap_before_px")]
+    #[serde(default = "default_min_gap_before_px", alias = "gapMinBeforePx")]
     pub min_gap_before_px: f64,
     #[serde(default = "default_min_gap_px")]
     pub min_gap_px: f64,
@@ -434,13 +435,13 @@ pub struct DiffOptions {
     pub gap_collapse_ratio: f64,
     #[serde(default = "default_clip_tol_px")]
     pub clip_tol_px: f64,
-    #[serde(default = "default_tolerance_px")]
+    #[serde(default = "default_tolerance_px", alias = "tolerancePx")]
     pub overflow_tol_px: f64,
     #[serde(default = "default_peer_asymmetry_px")]
     pub peer_asymmetry_px: f64,
     #[serde(default = "default_peer_band_tol_px")]
     pub peer_band_tol_px: f64,
-    #[serde(default)]
+    #[serde(default, alias = "ignoreIds")]
     pub ignore_selectors: Vec<String>,
 }
 

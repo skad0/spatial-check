@@ -45,8 +45,9 @@
     }
   },
   "scripts": {
-    "test": "node --test test/unit.test.mjs test/browser.test.mjs",
-    "test:unit": "node --test test/unit.test.mjs",
+    "test": "node --test test/unit.test.mjs test/probe.test.mjs test/parity.test.mjs",
+    "test:unit": "node --test test/unit.test.mjs test/probe.test.mjs",
+    "test:parity": "node --test test/parity.test.mjs",
     "test:browser": "node --test test/browser.test.mjs"
   }
 }
