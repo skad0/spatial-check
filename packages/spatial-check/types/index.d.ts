@@ -114,8 +114,12 @@ export interface DiffOptions {
 
 export interface ProbeOptions {
   viewportId?: string;
+  viewportWidthPx?: number;
+  viewportHeightPx?: number;
   rootSelector?: string;
   ignoreSelectors?: string[];
+  maxTextLength?: number;
+  forbiddenText?: string[];
 }
 
 export interface ViewportSpec {

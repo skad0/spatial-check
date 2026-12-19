@@ -46,6 +46,14 @@ export async function capture(page, options = {}) {
   const viewports = normalizeViewports(options.viewports, height);
   const rootSelector = options.rootSelector;
   const ignoreSelectors = options.ignoreSelectors;
+  const maxTextLength = options.maxTextLength;
+  const forbiddenText = Array.isArray(options.forbiddenText)
+    ? options.forbiddenText.map((p) => (p instanceof RegExp ? p.source : String(p)))
+    : options.forbiddenText instanceof RegExp
+      ? [options.forbiddenText.source]
+      : typeof options.forbiddenText === 'string'
+        ? [options.forbiddenText]
+        : undefined;
 
   let cdp = null;
   let origViewport = null;
@@ -78,6 +86,8 @@ export async function capture(page, options = {}) {
         viewportHeightPx: vp.height,
         rootSelector,
         ignoreSelectors,
+        ...(maxTextLength ? { maxTextLength } : {}),
+        ...(forbiddenText ? { forbiddenText } : {}),
       });
       snapshots.push(snap);
     }
