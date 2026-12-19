@@ -99,7 +99,7 @@ function renderFindingsMiniTable(findings, prefix) {
     const kind = prefix ? `${prefix}:${f.kind}` : f.kind;
     const elem = f.secondaryNodeId ? `${f.nodeId} <> ${f.secondaryNodeId}` : f.nodeId || '-';
     out.push('<tr>');
-    out.push(`<td><code>${escapeHtml(f.viewportId || '-')}</code></td>`);
+    out.push(`<td><code class="nowrap">${escapeHtml(f.viewportId || '-')}</code></td>`);
     out.push(`<td><span class="badge-kind">${escapeHtml(kind || 'UNKNOWN')}</span></td>`);
     out.push(`<td><code>${escapeHtml(elem)}</code></td>`);
     out.push(`<td>${escapeHtml(f.message || '')}</td>`);
@@ -204,6 +204,7 @@ table.mini-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 table.mini-table th, table.mini-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 table.mini-table th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.nowrap { white-space: nowrap; word-break: normal; }
 .metric {
   display: inline-block; background: var(--surface); border: 1px solid var(--border);
   border-radius: 4px; padding: 1px 5px; margin: 1px 3px 1px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;

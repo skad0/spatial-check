@@ -327,6 +327,7 @@ th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--bor
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
 tr[hidden] { display: none; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+.nowrap { white-space: nowrap; word-break: normal; }
 .metric {
   display: inline-block; background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 4px; padding: 1px 5px; margin: 1px 3px 1px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
@@ -424,8 +425,8 @@ function renderFindingsTable(findings, includeStepCol) {
     out.push(
       `<tr data-finding-row="1" data-vp="${escapeHtml(vp)}" data-kind="${escapeHtml(kind)}" data-search="${escapeHtml(searchBlob)}">`,
     );
-    if (includeStepCol) out.push(`<td><code>${escapeHtml(f._step || '-')}</code></td>`);
-    out.push(`<td><code>${escapeHtml(vp)}</code></td>`);
+    if (includeStepCol) out.push(`<td><code class="nowrap">${escapeHtml(f._step || '-')}</code></td>`);
+    out.push(`<td><code class="nowrap">${escapeHtml(vp)}</code></td>`);
     out.push(`<td><span class="badge-kind">${escapeHtml(kind)}</span></td>`);
     out.push(`<td><span class="badge ${sev === 'warning' ? 'badge-warn' : 'badge-fail'}">${escapeHtml(sev)}</span></td>`);
     out.push(`<td><code>${escapeHtml(elem)}</code></td>`);

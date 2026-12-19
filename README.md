@@ -89,6 +89,12 @@ flowchart LR
     sarif_file: results.sarif
 ```
 
+### Visual HTML Reports (`--html`)
+
+| `spatial-check audit --html` (SVG Wireframe & Overflow Overlay) | `stateflow run --html` (Coverage, Timeline & Failure PNG) |
+|---|---|
+| ![spatial-check HTML visual report showing SVG bounding-box wireframe and horizontal overflow overlay](docs/images/spatial-check-html-report.png) | ![Stateflow HTML visual report showing state coverage, timeline, POPOVER_CLIP findings, and embedded failure screenshot](docs/images/stateflow-html-report.png) |
+
 ---
 
 ## CLI Flags & API Reference

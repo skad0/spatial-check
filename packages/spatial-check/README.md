@@ -79,6 +79,8 @@ Upload SARIF 2.1.0 annotations to GitHub Code Scanning:
     sarif_file: results.sarif
 ```
 
+![spatial-check HTML visual report showing SVG wireframe and horizontal overflow overlay](https://raw.githubusercontent.com/skad0/spatial-check/main/docs/images/spatial-check-html-report.png)
+
 ### 3. Pure JS, Bundled Rust→WASM, & Offline Recordings
 ```js
 import { audit, diff, saveRecording, replayRecording, formatCompactForAgent } from '@spatial-check/core';

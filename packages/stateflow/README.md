@@ -87,6 +87,8 @@ Upload `.ui`-line SARIF 2.1.0 annotations to GitHub Code Scanning:
     sarif_file: results.sarif
 ```
 
+![Stateflow HTML visual report showing state coverage, step timeline, POPOVER_CLIP findings, and embedded failure screenshot](https://raw.githubusercontent.com/skad0/spatial-check/main/docs/images/stateflow-html-report.png)
+
 ## Programmatic Usage
 
 ```js
