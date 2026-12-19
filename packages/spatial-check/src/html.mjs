@@ -47,7 +47,7 @@ function intersectRects(a, b) {
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
-function renderViewportSvg(snapshot, findings, maxWireframeNodes) {
+function renderViewportSvg(snapshot, findings, maxWireframeNodes, patternId) {
   const vpW = Math.max(1, finiteNum(snapshot?.viewportWidthPx, 1280));
   const vpH = Math.max(1, finiteNum(snapshot?.viewportHeightPx, 900));
   const allNodes = Array.isArray(snapshot?.nodes) ? snapshot.nodes : [];
@@ -135,9 +135,10 @@ function renderViewportSvg(snapshot, findings, maxWireframeNodes) {
   out.push(
     `<svg class="wireframe-svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" role="img" aria-label="Layout wireframe for ${escapeHtml(snapshot?.viewportId || 'viewport')}">`,
   );
+  const safePatternId = String(patternId || 'sc-hatch').replace(/[^a-zA-Z0-9_-]/g, '_');
   out.push(
     '<defs>' +
-      '<pattern id="sc-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+      `<pattern id="${safePatternId}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
       '<line x1="0" y1="0" x2="0" y2="8" stroke="#dc2626" stroke-width="2.5" stroke-opacity="0.7" />' +
       '</pattern>' +
       '</defs>',
@@ -198,7 +199,7 @@ function renderViewportSvg(snapshot, findings, maxWireframeNodes) {
       const ix = intersectRects(pr, sr);
       if (ix) {
         out.push(
-          `<rect x="${ix.x}" y="${ix.y}" width="${ix.w}" height="${ix.h}" fill="url(#sc-hatch)" stroke="#991b1b" stroke-width="2">` +
+          `<rect x="${ix.x}" y="${ix.y}" width="${ix.w}" height="${ix.h}" fill="url(#${safePatternId})" stroke="#991b1b" stroke-width="2">` +
             `<title>${escapeHtml(`Overlap region (${Math.round(ix.w)}×${Math.round(ix.h)}px): ${f.nodeId} <> ${f.secondaryNodeId}`)}</title></rect>`,
         );
       }
@@ -209,13 +210,13 @@ function renderViewportSvg(snapshot, findings, maxWireframeNodes) {
         const ox = Math.max(pr.x, vpW);
         const ow = Math.max(2, pr.x + pr.w - ox);
         out.push(
-          `<rect x="${ox}" y="${pr.y}" width="${ow}" height="${Math.max(pr.h, 2)}" fill="url(#sc-hatch)" stroke="#b91c1c" stroke-width="2" stroke-dasharray="3 2">` +
+          `<rect x="${ox}" y="${pr.y}" width="${ow}" height="${Math.max(pr.h, 2)}" fill="url(#${safePatternId})" stroke="#b91c1c" stroke-width="2" stroke-dasharray="3 2">` +
             `<title>${escapeHtml(`Horizontal overflow beyond ${vpW}px: ${f.nodeId}`)}</title></rect>`,
         );
       } else if (pr.x < 0) {
         const ow = Math.max(2, Math.min(pr.w, -pr.x));
         out.push(
-          `<rect x="${pr.x}" y="${pr.y}" width="${ow}" height="${Math.max(pr.h, 2)}" fill="url(#sc-hatch)" stroke="#b91c1c" stroke-width="2" stroke-dasharray="3 2">` +
+          `<rect x="${pr.x}" y="${pr.y}" width="${ow}" height="${Math.max(pr.h, 2)}" fill="url(#${safePatternId})" stroke="#b91c1c" stroke-width="2" stroke-dasharray="3 2">` +
             `<title>${escapeHtml(`Left horizontal overflow: ${f.nodeId}`)}</title></rect>`,
         );
       }
@@ -441,12 +442,19 @@ function renderViewportTabsBlock(groupId, snapshots, findings, maxWireframeNodes
   const out = [];
   if (!snapshots || snapshots.length === 0) return '';
 
+  const byVp = new Map();
+  for (const f of findings) {
+    const k = f.viewportId || '';
+    if (!byVp.has(k)) byVp.set(k, []);
+    byVp.get(k).push(f);
+  }
+
   out.push(`<div data-tabs="${escapeHtml(groupId)}">`);
   out.push('<div class="tabs" role="tablist">');
   for (let i = 0; i < snapshots.length; i++) {
     const snap = snapshots[i];
     const vpId = snap?.viewportId || `viewport-${i + 1}`;
-    const vpFindings = findings.filter((f) => f.viewportId === vpId);
+    const vpFindings = byVp.get(vpId) || [];
     const panelId = `${groupId}-vp-${i}`;
     out.push(
       `<button type="button" class="tab-btn" role="tab" aria-selected="${i === 0 ? 'true' : 'false'}" data-target="${escapeHtml(panelId)}">` +
@@ -459,10 +467,10 @@ function renderViewportTabsBlock(groupId, snapshots, findings, maxWireframeNodes
   for (let i = 0; i < snapshots.length; i++) {
     const snap = snapshots[i];
     const vpId = snap?.viewportId || `viewport-${i + 1}`;
-    const vpFindings = findings.filter((f) => f.viewportId === vpId);
+    const vpFindings = byVp.get(vpId) || [];
     const panelId = `${groupId}-vp-${i}`;
     out.push(`<div class="tab-panel" id="${escapeHtml(panelId)}" role="tabpanel"${i === 0 ? '' : ' hidden'}>`);
-    out.push(renderViewportSvg(snap, vpFindings, maxWireframeNodes));
+    out.push(renderViewportSvg(snap, vpFindings, maxWireframeNodes, `sc-hatch-${groupId}-${i}`));
     out.push('</div>');
   }
   out.push('</div>');

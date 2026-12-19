@@ -81,6 +81,11 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   const hooks = options.hooks || {};
   const screenshotDir = options.screenshotDir || null;
   const alwaysScreenshots = Boolean(options.screenshots);
+  const disableScreenshots = Boolean(options._disableScreenshots);
+  const captureRecording = Boolean(options.recordDir);
+  const needsDiffSnapshots = Object.values(ir.states || {}).some(
+    (s) => Array.isArray(s.diffRules) && s.diffRules.length > 0,
+  );
   const viewports = capabilities.supportsViewportResize ? (options.viewports || ir.viewports || [1280, 390]) : undefined;
   const entryState = ir.states[run.entryState];
   if (!entryState) throw new Error(`Unknown entry state "${run.entryState}"`);
@@ -117,7 +122,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     if (!ok) runOk = false;
 
     let screenshotPath = null;
-    const shouldScreenshot = !ok || Boolean(stateDef.captureScreenshot) || alwaysScreenshots;
+    const shouldScreenshot = !disableScreenshots && (!ok || Boolean(stateDef.captureScreenshot) || alwaysScreenshots);
     if (shouldScreenshot) {
       screenshotCounter.count++;
       const slug = `${run.name}-${screenshotCounter.count}-${stateDef.name}`.replace(/[^a-zA-Z0-9_-]+/g, '_');
@@ -137,12 +142,14 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
       ...(screenshotPath ? { screenshotPath } : {}),
     };
     stepResults.push(stepRecord);
-    recordingSteps.push({
-      name: `${run.name}:${stateDef.name}`,
-      snapshots,
-      ...(diffReport ? { diffFromPrev: true } : {}),
-    });
-    prevSnapshots = snapshots;
+    if (captureRecording) {
+      recordingSteps.push({
+        name: `${run.name}:${stateDef.name}`,
+        snapshots,
+        ...(diffReport ? { diffFromPrev: true } : {}),
+      });
+    }
+    prevSnapshots = needsDiffSnapshots ? snapshots : null;
     return ok;
   }
 
@@ -184,16 +191,18 @@ export async function runStateflow(irOrSource, driver, options = {}) {
   const plan = planExecution(ir, options);
   const screenshotCounter = { count: 0 };
 
-  await driver.start();
   const runResults = [];
   const allRecordingSteps = [];
   let shrunkRepro = null;
 
   try {
+    await driver.start();
     for (const run of plan.runs) {
       const res = await executeSingleRun(run, ir, driver, capabilities, options, screenshotCounter);
       runResults.push(res);
-      allRecordingSteps.push(...res.recordingSteps);
+      if (options.recordDir && res.recordingSteps.length > 0) {
+        allRecordingSteps.push(...res.recordingSteps);
+      }
 
       // Automatic trace shrinking on fuzz failure
       if (!res.ok && plan.strategy === 'fuzz' && options.shrink !== false && !shrunkRepro) {
@@ -203,7 +212,13 @@ export async function runStateflow(irOrSource, driver, options = {}) {
             ir,
             driver,
             capabilities,
-            { ...options, screenshots: false, stopOnFirstFailure: true },
+            {
+              ...options,
+              recordDir: undefined,
+              screenshots: false,
+              _disableScreenshots: true,
+              stopOnFirstFailure: true,
+            },
             screenshotCounter,
           );
           return !check.ok;

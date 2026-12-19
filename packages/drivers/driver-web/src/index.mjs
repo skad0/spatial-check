@@ -152,7 +152,14 @@ export function createWebDriver(options = {}) {
     }
     browser = await launch(options.launchOptions || {});
     ownsBrowser = true;
-    page = await browser.newPage({ viewport: { width: 1280, height: defaultHeight } });
+    try {
+      page = await browser.newPage({ viewport: { width: 1280, height: defaultHeight } });
+    } catch (err) {
+      await browser.close().catch(() => {});
+      browser = null;
+      ownsBrowser = false;
+      throw err;
+    }
     return page;
   }
 

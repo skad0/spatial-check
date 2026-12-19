@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
 const journeySpec = path.join(repoRoot, 'examples/specs/journey.ui');
+const stateflowCliEntry = path.resolve(__dirname, '../src/cli.mjs');
 
 // Minimal valid 1x1 transparent PNG
 const TINY_PNG = Buffer.from(
@@ -640,6 +642,118 @@ describe('@spatial-check/stateflow SARIF 2.1.0 Reporter (--sarif)', () => {
         await runStateflowCli(['replay', recDir, '--sarif'], { stdout: makeBuffer(), stderr: makeBuffer() }),
         2,
       );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('@spatial-check/stateflow Reporters — Stress, Cleanup & Symlinked Bin', () => {
+  it('formats 25-step multi-run Stateflow reports rapidly across HTML, JUnit & SARIF and closes driver if start() throws', async () => {
+    // 1. Driver cleanup if start() fails midway
+    let stopCalled = false;
+    const failingDriver = {
+      capabilities: { platform: 'web', geometryTier: 'tier2-full-layout' },
+      async start() { throw new Error('start boom'); },
+      async stop() { stopCalled = true; },
+      async reset() {},
+      async perform() {},
+      async observeSemantics() { return []; },
+      async observeGeometry() { return []; },
+      async screenshot(p) { return p; },
+    };
+    await assert.rejects(
+      () => runStateflow('app Cleanup @ 390\nstate A:\n  see "Hi"\n', failingDriver),
+      /start boom/,
+    );
+    assert.equal(stopCalled, true, 'driver.stop() must run in finally even if driver.start() throws');
+
+    // 2. Stress benchmark on 25-step run with findings
+    const steps = [];
+    for (let i = 0; i < 25; i++) {
+      const fail = i % 5 === 0;
+      steps.push({
+        state: `State${i}`,
+        via: i === 0 ? 'entry' : `click "Step ${i}"`,
+        ok: !fail,
+        semantics: {
+          ok: !fail,
+          checkedCount: 2,
+          failures: fail ? [{ kind: 'SEMANTIC_MISSING', message: `missing text in State${i}` }] : [],
+        },
+        audit: {
+          ok: !fail,
+          mode: 'audit',
+          durationMs: 2.5,
+          viewportsChecked: ['desktop-1280', 'mobile-390'],
+          findings: fail
+            ? [
+                {
+                  kind: 'HORIZONTAL_OVERFLOW',
+                  severity: 'error',
+                  viewportId: 'mobile-390',
+                  nodeId: `#btn-${i}`,
+                  message: `overflow in State${i}`,
+                  metrics: { overflowRightPx: 32 },
+                },
+              ]
+            : [],
+        },
+        skippedRules: [],
+      });
+    }
+    const bigResult = {
+      ok: false,
+      app: 'StressApp',
+      strategy: 'smart',
+      platform: 'web',
+      geometryTier: 'tier2-full-layout',
+      stats: { coveredStates: 25, reachableStates: 25, coveredTransitions: 24, reachableTransitions: 24, resetCount: 0 },
+      totalGeometryFindings: 5,
+      totalSemanticFailures: 5,
+      screenshotsCaptured: 0,
+      durationMs: 95,
+      runs: [{ name: 'run-1', entryState: 'State0', ok: false, durationMs: 95, skippedRules: [], steps }],
+    };
+
+    const t0 = performance.now();
+    const html = formatStateflowHtmlReport(bigResult);
+    const xml = formatStateflowJunitXml(bigResult);
+    const sarifStr = formatStateflowSarif(bigResult, { specPath: 'stress.ui' });
+    const elapsedMs = performance.now() - t0;
+
+    assert.ok(elapsedMs < 500, `Expected 25-step Stateflow reporting < 500ms, got ${elapsedMs.toFixed(1)}ms`);
+    assert.match(html, /State24/);
+    assert.match(xml, /tests="25" failures="5"/);
+    const sarif = JSON.parse(sarifStr);
+    assert.equal(sarif.runs[0].results.length, 10);
+  });
+
+  it('executes via symlinked bin path with --flag=value combined --html --junit --sarif', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-symlink-reporters-'));
+    try {
+      const recDir = path.join(tmpDir, 'rec');
+      const linkBin = path.join(tmpDir, 'stateflow');
+      fs.symlinkSync(stateflowCliEntry, linkBin);
+
+      saveRecording(recDir, {
+        name: 'sf-symlink',
+        steps: [{ name: 'initial', snapshots: [{ viewportId: 'vp-390', viewportWidthPx: 390, viewportHeightPx: 900, nodes: [] }] }],
+      });
+
+      const htmlOut = path.join(tmpDir, 'sf.html');
+      const xmlOut = path.join(tmpDir, 'sf.xml');
+      const sarifOut = path.join(tmpDir, 'sf.sarif');
+
+      const stdout = execFileSync(
+        process.execPath,
+        [linkBin, 'replay', recDir, '--compact', `--html=${htmlOut}`, `--junit=${xmlOut}`, `--sarif=${sarifOut}`],
+        { encoding: 'utf8' },
+      );
+      assert.equal(JSON.parse(stdout).ok, true);
+      assert.match(fs.readFileSync(htmlOut, 'utf8'), /sf-symlink/);
+      assert.match(fs.readFileSync(xmlOut, 'utf8'), /sf-symlink:initial/);
+      assert.equal(JSON.parse(fs.readFileSync(sarifOut, 'utf8')).version, '2.1.0');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   audit,
@@ -14,6 +16,9 @@ import {
   saveRecording,
 } from '../src/index.mjs';
 import { runCli } from '../src/cli.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const cliEntry = path.resolve(__dirname, '../src/cli.mjs');
 
 function makeBufferStream() {
   let out = '';
@@ -579,6 +584,88 @@ describe('@spatial-check/core SARIF 2.1.0 Reporter (--sarif)', () => {
         await runCli(['replay', recDir, '--sarif'], { stdout: makeBufferStream(), stderr: makeBufferStream() }),
         2,
       );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('@spatial-check/core Reporters — Stress, Edge Cases & Symlinked Bin', () => {
+  it('generates HTML, JUnit XML & SARIF rapidly for 300-node multi-viewport reports with unique SVG pattern IDs', () => {
+    const makeLargeSnap = (viewportId, width) => {
+      const nodes = [];
+      for (let i = 0; i < 300; i++) {
+        nodes.push({
+          id: `#node-${i}`,
+          parentId: '#container',
+          tag: 'div',
+          rect: { x: (i % 5) * 60, y: Math.floor(i / 5) * 35, w: 50, h: 28 },
+          isLeaf: true,
+        });
+      }
+      nodes.push({
+        id: '#overflow-item',
+        parentId: '#container',
+        tag: 'div',
+        rect: { x: 10, y: 2200, w: width + 80, h: 36 },
+        isLeaf: true,
+      });
+      return { viewportId, viewportWidthPx: width, viewportHeightPx: 900, nodes };
+    };
+
+    const snaps = [makeLargeSnap('desktop-1280', 1280), makeLargeSnap('mobile-390', 390)];
+    const report = audit(snaps);
+    assert.equal(report.ok, false);
+
+    const t0 = performance.now();
+    const html = formatHtmlReport(report, { snapshots: snaps, maxWireframeNodes: 150 });
+    const xml = formatJunitXml(report, { suiteName: 'stress' });
+    const sarifStr = formatSarif(report, { artifactUri: 'stress.json' });
+    const elapsedMs = performance.now() - t0;
+
+    assert.ok(elapsedMs < 500, `Expected 300-node multi-viewport reporting < 500ms, got ${elapsedMs.toFixed(1)}ms`);
+
+    // Every SVG <pattern id="..."> must be unique across viewport tabs!
+    const patternIds = [...html.matchAll(/<pattern id="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(patternIds.length, 2);
+    assert.equal(new Set(patternIds).size, 2, `Duplicate SVG pattern IDs found: ${patternIds.join(', ')}`);
+
+    assert.ok(xml.includes('tests="2" failures="2"'));
+    const sarif = JSON.parse(sarifStr);
+    assertValidSarif210(sarif, 'spatial-check');
+    assert.equal(sarif.runs[0].results.length, report.findings.length);
+  });
+
+  it('handles --flag=value syntax and symlinked bin execution generating HTML, JUnit & SARIF together', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-symlink-reporters-'));
+    try {
+      const recDir = path.join(tmpDir, 'rec');
+      const linkBin = path.join(tmpDir, 'spatial-check');
+      fs.symlinkSync(cliEntry, linkBin);
+
+      saveRecording(recDir, {
+        name: 'symlink-check',
+        steps: [
+          {
+            name: 'clean-step',
+            snapshots: [{ viewportId: 'vp-390', viewportWidthPx: 390, viewportHeightPx: 900, nodes: [] }],
+          },
+        ],
+      });
+
+      const htmlOut = path.join(tmpDir, 'out.html');
+      const xmlOut = path.join(tmpDir, 'out.xml');
+      const sarifOut = path.join(tmpDir, 'out.sarif');
+
+      const stdout = execFileSync(
+        process.execPath,
+        [linkBin, 'replay', recDir, '--compact', `--html=${htmlOut}`, `--junit=${xmlOut}`, `--sarif=${sarifOut}`],
+        { encoding: 'utf8' },
+      );
+      assert.equal(JSON.parse(stdout).ok, true);
+      assert.match(fs.readFileSync(htmlOut, 'utf8'), /^<!doctype html>/i);
+      assert.match(fs.readFileSync(xmlOut, 'utf8'), /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+      assertValidSarif210(JSON.parse(fs.readFileSync(sarifOut, 'utf8')), 'spatial-check');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

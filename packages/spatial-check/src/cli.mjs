@@ -34,6 +34,18 @@ export function parseFlags(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith('--')) {
+      const eqIdx = a.indexOf('=');
+      if (eqIdx > 2) {
+        const key = a.slice(2, eqIdx);
+        const val = a.slice(eqIdx + 1);
+        if (MULTI_VALUE_FLAGS.has(key)) {
+          flags[key] = flags[key] || [];
+          flags[key].push(val);
+        } else {
+          flags[key] = val;
+        }
+        continue;
+      }
       const key = a.slice(2);
       if (BOOLEAN_FLAGS.has(key)) {
         flags[key] = true;
@@ -172,7 +184,7 @@ export async function runCli(argv, io = {}) {
       printOutput(report, flags, stdout);
       return shouldFail(report, flags['fail-on']) ? 1 : 0;
     } finally {
-      await browser.close();
+      await browser.close().catch(() => {});
     }
   }
 
@@ -204,7 +216,7 @@ export async function runCli(argv, io = {}) {
       }
       return 0;
     } finally {
-      await browser.close();
+      await browser.close().catch(() => {});
     }
   }
 
@@ -242,7 +254,7 @@ export async function runCli(argv, io = {}) {
       }
       return 0;
     } finally {
-      await browser.close();
+      await browser.close().catch(() => {});
     }
   }
 

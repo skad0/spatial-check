@@ -32,6 +32,12 @@ export function parseStateflowFlags(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith('--')) {
+      const eqIdx = a.indexOf('=');
+      if (eqIdx > 2) {
+        const key = a.slice(2, eqIdx);
+        flags[key] = a.slice(eqIdx + 1);
+        continue;
+      }
       const key = a.slice(2);
       if (BOOL_FLAGS.has(key)) {
         flags[key] = true;
