@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { replayRecording } from '../../spatial-check/src/index.mjs';
+import { replayRecording } from '@spatial-check/core';
 import {
   TIER1_AUDIT_RULES,
   formatStateflowCompact,

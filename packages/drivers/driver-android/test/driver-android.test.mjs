@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { audit } from '../../../spatial-check/src/index.mjs';
-import { runStateflow } from '../../../stateflow/src/index.mjs';
+import { audit } from '@spatial-check/core';
+import { runStateflow } from '@spatial-check/stateflow';
 import { androidXmlToSpatial, createAndroidDriver } from '../src/index.mjs';
 
 const CLEAN_IDLE_XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>

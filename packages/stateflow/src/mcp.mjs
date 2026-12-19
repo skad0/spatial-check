@@ -2,14 +2,18 @@
 // Zero-dependency stdio JSON-RPC 2.0 MCP server for Stateflow (.ui specs).
 // Exposes: stateflow_validate, stateflow_graph, stateflow_run.
 
+import fs from 'node:fs';
 import readline from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflow, parseStateflowFile } from './parser.mjs';
 import { planExecution } from './planner.mjs';
 import { formatStateflowCompact, runStateflow } from './runner.mjs';
 
-const SERVER_INFO = { name: 'stateflow', version: '0.1.0' };
+const PKG_VERSION = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version;
+const SERVER_INFO = { name: 'stateflow', version: PKG_VERSION };
 const PROTOCOL_VERSION = '2024-11-05';
 
 export const STATEFLOW_MCP_TOOLS = [
@@ -76,8 +80,17 @@ export function createStateflowMcpHandler(options = {}) {
   const driverFactory =
     options.createDriver ||
     (async (cfg) => {
-      const { createWebDriver } = await import('@spatial-check/driver-web');
-      return createWebDriver(cfg);
+      try {
+        const { createWebDriver } = await import('@spatial-check/driver-web');
+        return createWebDriver(cfg);
+      } catch (err) {
+        if (err && (err.code === 'ERR_MODULE_NOT_FOUND' || err.code === 'MODULE_NOT_FOUND')) {
+          throw new Error(
+            'Web/Electron driver "@spatial-check/driver-web" is not installed. Run: npm install -D @spatial-check/driver-web playwright',
+          );
+        }
+        throw err;
+      }
     });
 
   async function callTool(name, args = {}) {
@@ -190,6 +203,15 @@ export function startStateflowMcpServer(input = process.stdin, output = process.
   return { handler, rl };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectEntry(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return metaUrl === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isDirectEntry(import.meta.url)) {
   startStateflowMcpServer();
 }

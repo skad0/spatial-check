@@ -38,10 +38,10 @@ Every driver implements:
 
 | Driver Package | Transport & Mapping | Tier |
 |---|---|---|
-| `packages/drivers/driver-web` | Playwright + CDP `Emulation.setDeviceMetricsOverride`, Shadow-DOM/iframe DOM probe, `connectOverCDP` for Electron/Tauri | `tier2-full-layout` |
-| `packages/drivers/driver-android` | ADB + UIAutomator2 XML (`bounds` → logical dp) + optional Compose/View `tier2HookUrl` | `tier1-bounds` *(Tier 2 with hook)* |
-| `packages/drivers/driver-ios` | WebDriverAgent HTTP (`XCUIElementSnapshot` in logical pt) + `simctl` + `#if DEBUG` `StateflowDebugBridge.swift` | `tier1-bounds` *(Tier 2 with Swift bridge)* |
-| `packages/drivers/driver-desktop` | macOS `AXUIElement` & Windows UIA window-relative JSON bridge mappers | `tier1-bounds` |
+| `@spatial-check/driver-web` (`packages/drivers/driver-web`) | Playwright + CDP `Emulation.setDeviceMetricsOverride`, Shadow-DOM/iframe DOM probe, `connectOverCDP` for Electron/Tauri | `tier2-full-layout` |
+| `@spatial-check/driver-android` (`packages/drivers/driver-android`) | ADB + UIAutomator2 XML (`bounds` → logical dp) + optional Compose/View `tier2HookUrl` | `tier1-bounds` *(Tier 2 with hook)* |
+| `@spatial-check/driver-ios` (`packages/drivers/driver-ios`) | WebDriverAgent HTTP (`XCUIElementSnapshot` in logical pt) + `simctl` + `#if DEBUG` `StateflowDebugBridge.swift` | `tier1-bounds` *(Tier 2 with Swift bridge)* |
+| `@spatial-check/driver-desktop` (`packages/drivers/driver-desktop`) | macOS `AXUIElement` & Windows UIA window-relative JSON bridge mappers | `tier1-bounds` |
 
 ---
 

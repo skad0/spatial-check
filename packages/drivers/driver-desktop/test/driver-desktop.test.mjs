@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { audit, diff } from '../../../spatial-check/src/index.mjs';
-import { runStateflow } from '../../../stateflow/src/index.mjs';
+import { audit, diff } from '@spatial-check/core';
+import { runStateflow } from '@spatial-check/stateflow';
 import { createDesktopDriver, macosAxToSpatial, windowsUiaToSpatial } from '../src/index.mjs';
 
 const MACOS_WINDOW_CLEAN = {

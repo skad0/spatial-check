@@ -15,16 +15,21 @@ Runnable HTML bug scenes, multi-state apps, `.ui` Stateflow specs, companion hoo
 
 ### Quick Commands
 
+Run from the repo root after `npm install`:
+
 ```sh
 # Validate any .ui spec or print its Mermaid state diagram
-node packages/stateflow/src/cli.mjs validate examples/specs/dashboard.ui
-node packages/stateflow/src/cli.mjs graph examples/specs/dashboard.ui --mermaid
+npx stateflow validate examples/specs/dashboard.ui
+npx stateflow graph examples/specs/dashboard.ui --mermaid
 
 # Serve examples/scenes/ and run Stateflow against live Chromium
 npx serve -l 3000 examples/scenes &
-node packages/stateflow/src/cli.mjs run examples/specs/dashboard.ui --base-url http://127.0.0.1:3000 --compact
-node packages/stateflow/src/cli.mjs run examples/specs/checkout.ui --base-url http://127.0.0.1:3000 --record ./rec
-node packages/stateflow/src/cli.mjs replay ./rec
+npx stateflow run examples/specs/dashboard.ui --base-url http://127.0.0.1:3000 --compact
+npx stateflow run examples/specs/checkout.ui --base-url http://127.0.0.1:3000 --record ./rec
+npx stateflow replay ./rec
+
+# Direct spatial-check layout audit on any single HTML scene
+npx spatial-check audit http://127.0.0.1:3000/mobile-overflow.html --viewports 1280,768,390 --compact
 ```
 
 ## HTML Layout Bug Scenes (`examples/scenes/`)

@@ -2,13 +2,17 @@
 // Zero-dependency stdio JSON-RPC 2.0 MCP server for spatial-check.
 // Exposes two focused tools: spatial_audit and spatial_diff.
 
+import fs from 'node:fs';
 import readline from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { diff } from './diff.mjs';
 import { formatCompactForAgent } from './format.mjs';
 import { auditPage, capture, launchChromium } from './playwright.mjs';
 
-const SERVER_INFO = { name: 'spatial-check', version: '0.1.0' };
+const PKG_VERSION = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version;
+const SERVER_INFO = { name: 'spatial-check', version: PKG_VERSION };
 const PROTOCOL_VERSION = '2024-11-05';
 
 export const MCP_TOOLS = [
@@ -241,6 +245,15 @@ export function startMcpServer(input = process.stdin, output = process.stdout) {
   return { handler, rl, shutdown };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectEntry(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return metaUrl === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isDirectEntry(import.meta.url)) {
   startMcpServer();
 }

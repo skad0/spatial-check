@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -203,5 +204,17 @@ describe('CLI (cli.mjs) & Packaging Cleanliness', () => {
     assert.equal(await runCli(['capture'], { stdout: makeBufferStream(), stderr: makeBufferStream() }), 2);
     assert.equal(await runCli(['record', 'http://x'], { stdout: makeBufferStream(), stderr: makeBufferStream() }), 2);
     assert.equal(await runCli(['bogus'], { stdout: makeBufferStream(), stderr: makeBufferStream() }), 2);
+  });
+
+  it('executes properly when invoked through a symlinked bin path (npx / node_modules/.bin)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-check-bin-'));
+    try {
+      const linkPath = path.join(tmpDir, 'spatial-check');
+      fs.symlinkSync(path.join(srcDir, 'cli.mjs'), linkPath);
+      const out = execFileSync(process.execPath, [linkPath, '--help'], { encoding: 'utf8' });
+      assert.match(out, /spatial-check — Geometry-first visual verification/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

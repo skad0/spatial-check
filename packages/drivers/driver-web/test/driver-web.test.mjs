@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { runStateflow } from '../../../stateflow/src/index.mjs';
+import { runStateflow } from '@spatial-check/stateflow';
 import { captureSemanticTree, createWebDriver } from '../src/index.mjs';
 
 function makeFakePlaywrightPage() {

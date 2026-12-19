@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Zero-dependency CLI for Stateflow: run, graph, validate, replay, mcp.
 
+import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { formatReport, replayRecording } from '@spatial-check/core';
 import { startStateflowMcpServer } from './mcp.mjs';
 import { exportMermaid } from './mermaid.mjs';
@@ -51,8 +52,17 @@ export async function runStateflowCli(argv, io = {}) {
   const driverFactory =
     io.createDriver ||
     (async (cfg) => {
-      const { createWebDriver } = await import('@spatial-check/driver-web');
-      return createWebDriver(cfg);
+      try {
+        const { createWebDriver } = await import('@spatial-check/driver-web');
+        return createWebDriver(cfg);
+      } catch (err) {
+        if (err && (err.code === 'ERR_MODULE_NOT_FOUND' || err.code === 'MODULE_NOT_FOUND')) {
+          throw new Error(
+            'Web/Electron driver "@spatial-check/driver-web" is not installed. Run: npm install -D @spatial-check/driver-web playwright',
+          );
+        }
+        throw err;
+      }
     });
   const { positional, flags } = parseStateflowFlags(argv);
   const cmd = positional[0];
@@ -185,7 +195,16 @@ export async function runStateflowCli(argv, io = {}) {
   return 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectEntry(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return metaUrl === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isDirectEntry(import.meta.url)) {
   runStateflowCli(process.argv.slice(2))
     .then((code) => {
       if (typeof code === 'number') process.exitCode = code;

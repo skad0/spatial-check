@@ -6,8 +6,8 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { replayRecording } from '../../spatial-check/src/index.mjs';
-import { createWebDriver } from '../../drivers/driver-web/src/index.mjs';
+import { replayRecording } from '@spatial-check/core';
+import { createWebDriver } from '@spatial-check/driver-web';
 import { parseStateflowFile, runStateflow, runStateflowCli } from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

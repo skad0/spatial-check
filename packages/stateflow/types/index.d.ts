@@ -1,4 +1,4 @@
-import type { AuditFindingKind, DiffFindingKind, SpatialReport, SpatialSnapshot } from '../../spatial-check/types/index.js';
+import type { AuditFindingKind, DiffFindingKind, SpatialReport, SpatialSnapshot } from '@spatial-check/core';
 
 export interface SemanticNode {
   role?: string | null;

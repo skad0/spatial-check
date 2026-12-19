@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { diff } from './diff.mjs';
 import { formatCompactForAgent, formatReport } from './format.mjs';
 import { startMcpServer } from './mcp.mjs';
@@ -261,7 +261,16 @@ export async function runCli(argv, io = {}) {
   return 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function isDirectEntry(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return metaUrl === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isDirectEntry(import.meta.url)) {
   runCli(process.argv.slice(2))
     .then((code) => {
       if (typeof code === 'number') process.exitCode = code;

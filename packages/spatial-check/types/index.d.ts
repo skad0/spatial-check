@@ -229,6 +229,22 @@ export const spatialMatchers: {
   toPassAllSteps(received: JourneyResult): SpatialMatcherResult;
 };
 
+export interface WasmEngine {
+  isWasm: boolean;
+  wasmPath: string | null;
+  audit(snapshots: SpatialSnapshot | SpatialSnapshot[], options?: AuditOptions): SpatialReport;
+  diff(
+    before: SpatialSnapshot | SpatialSnapshot[],
+    after: SpatialSnapshot | SpatialSnapshot[],
+    options?: DiffOptions,
+  ): SpatialReport;
+}
+
+export function loadWasmEngine(options?: {
+  wasmPath?: string;
+  fallbackToJs?: boolean;
+}): Promise<WasmEngine>;
+
 export function loadPlaywright(): Promise<{ chromium: unknown; module: unknown }>;
 export function launchChromium(options?: Record<string, unknown>): Promise<unknown>;
 export function runCli(

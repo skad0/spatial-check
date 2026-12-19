@@ -1,6 +1,6 @@
 # Stateflow `.ui` Spec Language Reference
 
-Concise reference for `.ui` declarative state specs compiled by `packages/stateflow` into `StateGraphIR` (`irVersion: 1`) and Mermaid `stateDiagram-v2`.
+Concise reference for `.ui` declarative state specs compiled by `@spatial-check/stateflow` into `StateGraphIR` (`irVersion: 1`) and Mermaid `stateDiagram-v2`.
 
 ---
 
@@ -124,21 +124,23 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 
 ## CLI & MCP Quick Reference
 
+Install once in your project (`npm install -D @spatial-check/stateflow @spatial-check/driver-web playwright`), then run:
+
 ```sh
 # Validate spec syntax & reachability
-node packages/stateflow/src/cli.mjs validate examples/specs/checkout.ui
+npx stateflow validate examples/specs/checkout.ui
 
 # Export Mermaid diagram, JSON IR, or generated plan
-node packages/stateflow/src/cli.mjs graph examples/specs/checkout.ui --mermaid
-node packages/stateflow/src/cli.mjs graph examples/specs/checkout.ui --plan --strategy smart
+npx stateflow graph examples/specs/checkout.ui --mermaid
+npx stateflow graph examples/specs/checkout.ui --plan --strategy smart
 
 # Run against a live app (strategies: smart | all-paths | explicit | fuzz)
-node packages/stateflow/src/cli.mjs run examples/specs/checkout.ui --base-url http://localhost:3000 --compact
-node packages/stateflow/src/cli.mjs run examples/specs/checkout.ui --fuzz 20 --seed 42 --record ./rec
+npx stateflow run examples/specs/checkout.ui --base-url http://localhost:3000 --compact
+npx stateflow run examples/specs/checkout.ui --fuzz 20 --seed 42 --record ./rec
 
 # Replay SHA-256 recording offline (no browser, <200ms)
-node packages/stateflow/src/cli.mjs replay ./rec
+npx stateflow replay ./rec
 
 # Start stdio MCP server for AI coding agents (stateflow_validate, stateflow_graph, stateflow_run)
-node packages/stateflow/src/cli.mjs mcp
+npx stateflow mcp
 ```

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -251,5 +251,17 @@ describe('Stateflow CLI (run/graph/validate/replay) & Stdio MCP Server', () => {
     });
     assert.equal(runRes.result.isError, false);
     assert.equal(JSON.parse(runRes.result.content[0].text).ok, true);
+  });
+
+  it('executes properly when invoked through a symlinked bin path (npx / node_modules/.bin)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-bin-'));
+    try {
+      const linkPath = path.join(tmpDir, 'stateflow');
+      fs.symlinkSync(path.resolve(__dirname, '../src/cli.mjs'), linkPath);
+      const out = execFileSync(process.execPath, [linkPath, '--help'], { encoding: 'utf8' });
+      assert.match(out, /stateflow — Declarative \.ui state-based testing/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

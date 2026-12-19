@@ -32,7 +32,10 @@
   },
   "types": "./types/index.d.ts",
   "exports": {
-    ".": "./src/index.mjs",
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.mjs"
+    },
     "./parser": "./src/parser.mjs",
     "./mermaid": "./src/mermaid.mjs",
     "./planner": "./src/planner.mjs",
