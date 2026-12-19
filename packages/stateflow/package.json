@@ -10,7 +10,8 @@
   "exports": {
     ".": "./src/index.mjs",
     "./parser": "./src/parser.mjs",
-    "./mermaid": "./src/mermaid.mjs"
+    "./mermaid": "./src/mermaid.mjs",
+    "./planner": "./src/planner.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
