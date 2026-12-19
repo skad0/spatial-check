@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- **reporters:** add GitHub SARIF 2.1.0 report output (--sarif) for spatial-check & stateflow (ec1ca3c)
+- **reporters:** add JUnit XML report output (--junit) for spatial-check & stateflow (8999765)
+- **reporters:** add self-contained HTML visual report (--html) for spatial-check & stateflow (af55dce)
+
+### Changed
+- add Appium 2 / WebdriverIO adapter for Android & iOS layout audits and Stateflow runs (57a3ccd)
+- document --html, --junit, --sarif CLI flags, exports & upload-sarif usage (cf18a0c)
+- remove hardcoded GitHub issue lists from README and decision registry (4576244)
+- add concise CLI flags and programmatic API reference to README, trim duplication (a6232b4)
+- add top quicklinks, package chains diagram, and output/report formats table to README (66543a3)
+- rewrite root and all 6 package READMEs for standalone vs combined usage and verified driver APIs (37f6b4d)
+
+### Fixed
+- **reporters,runner:** harden SVG pattern IDs, --flag=value parsing, memory retention & browser cleanup (6539ca1)
+
 ## [0.1.2] - 2026-12-19
 
 ### Changed
@@ -52,7 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLIs (`spatial-check`, `stateflow`) and stdio JSON-RPC 2.0 MCP servers for AI coding agents (`spatial_audit`, `spatial_diff`, `stateflow_validate`, `stateflow_graph`, `stateflow_run`).
 - Concise `.ui` spec language reference (`docs/SPEC_LANGUAGE.md`), 1-prompt AI agent setup guide (`docs/AGENT_SETUP_PROMPT.md`), and extended multi-state examples (`examples/`).
 
-[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/skad0/spatial-check/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/skad0/spatial-check/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/skad0/spatial-check/releases/tag/v0.1.1
 [0.1.0]: https://github.com/skad0/spatial-check/releases/tag/v0.1.0
