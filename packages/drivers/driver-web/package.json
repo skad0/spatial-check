@@ -4,21 +4,23 @@
   "type": "module",
   "description": "Web & Electron/Tauri Playwright+CDP AppDriver for Stateflow (tier2-full-layout).",
   "license": "MIT",
-  "exports": {
-    ".": "./src/index.mjs"
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skad0/spatial-check.git",
+    "directory": "packages/drivers/driver-web"
   },
-  "engines": {
-    "node": ">=20.0.0"
+  "homepage": "https://github.com/skad0/spatial-check#readme",
+  "bugs": "https://github.com/skad0/spatial-check/issues",
+  "keywords": ["stateflow", "playwright", "cdp", "electron", "visual-testing"],
+  "files": ["src/"],
+  "publishConfig": { "access": "public" },
+  "exports": { ".": "./src/index.mjs" },
+  "dependencies": {
+    "spatial-check": "^0.1.0",
+    "stateflow": "^0.1.0"
   },
-  "peerDependencies": {
-    "playwright": ">=1.40.0"
-  },
-  "peerDependenciesMeta": {
-    "playwright": {
-      "optional": true
-    }
-  },
-  "scripts": {
-    "test": "node --test test/*.test.mjs"
-  }
+  "peerDependencies": { "playwright": ">=1.40.0" },
+  "peerDependenciesMeta": { "playwright": { "optional": true } },
+  "engines": { "node": ">=20.0.0" },
+  "scripts": { "test": "node --test test/*.test.mjs" }
 }

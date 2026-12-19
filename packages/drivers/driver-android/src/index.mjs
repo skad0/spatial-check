@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import { TIER1_AUDIT_RULES, TIER2_AUDIT_RULES } from '../../../stateflow/src/driver.mjs';
+import { TIER1_AUDIT_RULES, TIER2_AUDIT_RULES } from 'stateflow/driver';
 import { androidXmlToSpatial } from './xml-mapper.mjs';
 
 const execFileAsync = promisify(execFile);

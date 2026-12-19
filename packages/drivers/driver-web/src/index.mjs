@@ -1,8 +1,8 @@
 // Web & Electron/Tauri AppDriver (tier2-full-layout) built on Playwright + CDP.
 // Supports managed headless Chromium, injected Playwright Page, or Electron/Tauri connectOverCDP.
 
-import { capture, launchChromium, loadPlaywright } from '../../../spatial-check/src/playwright.mjs';
-import { TIER2_AUDIT_RULES } from '../../../stateflow/src/driver.mjs';
+import { capture, launchChromium, loadPlaywright } from 'spatial-check/playwright';
+import { TIER2_AUDIT_RULES } from 'stateflow/driver';
 
 /**
  * Self-contained in-page semantic/ARIA tree observer (zero external closures).

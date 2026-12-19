@@ -1,4 +1,5 @@
 target/
 node_modules/
+packages/spatial-check/wasm/
 .DS_Store
 *.log

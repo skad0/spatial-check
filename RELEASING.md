@@ -1,0 +1,63 @@
+# Publishing & 1-Click Releases (npm + crates.io)
+
+This repo is pre-configured to publish **6 npm packages** + **1 Rust crate** + **GitHub Releases** with automated [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) generation.
+
+## Packages Published (Topological Order)
+
+1. **`spatial-check`** (`packages/spatial-check` — JS engine + DOM probe + Playwright/CDP + bundled `spatial_check.wasm` + CLI + MCP)
+2. **`stateflow`** (`packages/stateflow` — `.ui` DSL parser, planners, runner, CLI + MCP)
+3. **`@stateflow/driver-web`**, **`@stateflow/driver-android`**, **`@stateflow/driver-ios`**, **`@stateflow/driver-desktop`** (`packages/drivers/*`)
+4. **`spatial-check`** on **crates.io** (`crates/spatial-check`)
+
+---
+
+## One-Time Setup (Before Your First Publish)
+
+1. **Make the repo public** (required for npm `--provenance` and public crates.io links), or omit `--provenance` if keeping private.
+2. **Check package name availability on npm & crates.io:**
+   ```sh
+   npm view spatial-check version || echo "available"
+   npm view stateflow version || echo "available"
+   cargo search spatial-check --limit 3
+   ```
+   *(If unscoped `spatial-check` or `stateflow` is already taken on npmjs.com, create an npm org/scope such as `@your-org`, rename the packages in `packages/*/package.json` and update internal imports.)*
+3. **Add 2 GitHub Repository Secrets** (`Settings -> Secrets and variables -> Actions`):
+   - `NPM_TOKEN` — npm Automation / Granular Access Token with publish permission (or configure npm Trusted Publishers via OIDC).
+   - `CARGO_REGISTRY_TOKEN` — API token from `https://crates.io/settings/tokens` (`publish-new` + `publish-update`).
+4. **Optional local git identity** (for clean commit/tag author metadata):
+   ```sh
+   git config user.name "Your Name"
+   git config user.email "you@example.com"
+   ```
+
+---
+
+## 3 Ways to Publish a New Version
+
+### Option A — True 1-Click in GitHub UI (Recommended)
+Open **GitHub → Actions → `Release & Publish (npm + crates.io)` → Run workflow**, pick `patch` / `minor` / `major` (or `0.2.0`), and click **Run**.
+GitHub Actions automatically runs all tests, builds `spatial_check.wasm`, generates the Keep a Changelog 1.1.0 section in `CHANGELOG.md`, bumps all 7 manifests in lockstep, tags `vX.Y.Z`, publishes to **npm** + **crates.io**, and creates the **GitHub Release**.
+
+### Option B — 1-Command Local Cut → CI Publish
+```sh
+# Preview exact changelog, version bumps & tarballs without modifying anything
+npm run release:dry -- patch
+
+# Cut commit + Keep a Changelog entry + tag vX.Y.Z + push (triggers GitHub Actions publish)
+npm run release -- patch --push
+```
+
+### Option C — Direct Local Publish (No CI)
+```sh
+npm login
+cargo login
+npm run release -- patch --push --publish
+# Or publish only one registry:
+# npm run release -- patch --push --npm
+# npm run release -- patch --push --crates
+```
+
+### Dry-Run Packaging Check Anytime
+```sh
+node scripts/release.mjs --check-pack
+```

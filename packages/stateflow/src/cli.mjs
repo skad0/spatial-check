@@ -3,8 +3,7 @@
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createWebDriver } from '../../drivers/driver-web/src/index.mjs';
-import { formatReport, replayRecording } from '../../spatial-check/src/index.mjs';
+import { formatReport, replayRecording } from 'spatial-check';
 import { startStateflowMcpServer } from './mcp.mjs';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflowFile } from './parser.mjs';
@@ -49,7 +48,12 @@ export function parseStateflowFlags(args) {
 export async function runStateflowCli(argv, io = {}) {
   const stdout = io.stdout || process.stdout;
   const stderr = io.stderr || process.stderr;
-  const driverFactory = io.createDriver || ((cfg) => createWebDriver(cfg));
+  const driverFactory =
+    io.createDriver ||
+    (async (cfg) => {
+      const { createWebDriver } = await import('@stateflow/driver-web');
+      return createWebDriver(cfg);
+    });
   const { positional, flags } = parseStateflowFlags(argv);
   const cmd = positional[0];
 
@@ -122,7 +126,7 @@ export async function runStateflowCli(argv, io = {}) {
     }
 
     const strategy = flags.fuzz ? 'fuzz' : flags.strategy || 'smart';
-    const driver = driverFactory({ cdpUrl: flags.cdp });
+    const driver = await driverFactory({ cdpUrl: flags.cdp });
     const result = await runStateflow(ir, driver, {
       strategy,
       flowName: flags.flow,

@@ -4,6 +4,29 @@
   "type": "module",
   "description": "Declarative .ui Stateflow DSL, graph test planners, capability-tiered AppDriver runner, CLI & MCP built on spatial-check.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skad0/spatial-check.git",
+    "directory": "packages/stateflow"
+  },
+  "homepage": "https://github.com/skad0/spatial-check#readme",
+  "bugs": "https://github.com/skad0/spatial-check/issues",
+  "keywords": [
+    "stateflow",
+    "model-based-testing",
+    "state-machine",
+    "visual-testing",
+    "ui-testing",
+    "dsl",
+    "mcp"
+  ],
+  "files": [
+    "src/",
+    "types/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "stateflow": "./src/cli.mjs"
   },
@@ -17,6 +40,17 @@
     "./runner": "./src/runner.mjs",
     "./cli": "./src/cli.mjs",
     "./mcp": "./src/mcp.mjs"
+  },
+  "dependencies": {
+    "spatial-check": "^0.1.0"
+  },
+  "peerDependencies": {
+    "@stateflow/driver-web": ">=0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@stateflow/driver-web": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=20.0.0"

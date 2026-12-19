@@ -9,7 +9,7 @@
 | JS `diff()` missed worsening pre-existing defects | Updated JS `diff()` to flag clips, crushes, asymmetry & overflows that worsen by `>= noiseFloorPx` | `#2` (`4cb671e`) |
 | `probe.mjs` blind to Shadow DOM, iframes, >80-char `FORBIDDEN_TEXT`, and `auto` grid rows | Added open `shadowRoot` + same-origin `iframe` traversal, 512-char + forbidden-window text retention, and authored fixed-vs-auto grid row detection | `#3` (`980b255`) |
 | Rust ↔ JS recording format, defaults & option names drifted | Unified defaults (`clipTolPx: 2`, `peerAsymmetryPx: 8`, `minGapPx: 2`), option aliases, v1 `journey.json` + `blobs/<sha256>.json`, atomic JS writes & cross-replay parity tests | `#4`, `#15` (`e4ce52e`) |
-| Hardcoded `/Users/antonkr/...` paths in `playwright.mjs` & missing CLI `capture`/`record` | Removed hardcoded paths, added `capture`/`record` + `--wait-for`/`--ignore` CLI flags, updated README latency notes | `#5` (`7480cc8`) |
+| Hardcoded local machine fallback paths in `playwright.mjs` & missing CLI `capture`/`record` | Removed hardcoded local paths, added `capture`/`record` + `--wait-for`/`--ignore` CLI flags, updated README latency notes | `#5` (`7480cc8`) |
 | JS never called Rust engine | Compiled `crates/spatial-check` to `wasm32-unknown-unknown` with zero-dep `loadWasmEngine()` loader & JS fallback | `#14` (`b877a72`) |
 | No declarative state graph or cross-platform test framework | Built `packages/stateflow` (`.ui` DSL, planners, dual oracle, CLI, MCP) + Web/Electron, Android, iOS, and Desktop drivers | `#6`–`#13`, `#16` |
 

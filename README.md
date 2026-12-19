@@ -15,6 +15,7 @@ Instead of brittle pixel diffs (`toHaveScreenshot`) or slow vision-LLM screensho
 - [INTERFACE.md](INTERFACE.md) — Canonical `SpatialSnapshot`, `Finding`, shared thresholds, and unified v1 recording format.
 - [DESIGN_SPEC.md](DESIGN_SPEC.md) — Architecture overview, capability-tiered driver contract, and platform mappings.
 - [examples/README.md](examples/README.md) — Runnable HTML scenes, `.ui` specs, companion hooks, and custom adapters.
+- [CHANGELOG.md](CHANGELOG.md) & [RELEASING.md](RELEASING.md) — Keep a Changelog 1.1.0 history & 1-click npm / crates.io release guide.
 - [WORKFLOW.md](WORKFLOW.md) & [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Autonomous GitHub Issues workflow and decision registry.
 
 ---

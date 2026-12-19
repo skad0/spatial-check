@@ -4,7 +4,6 @@
 
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { createWebDriver } from '../../drivers/driver-web/src/index.mjs';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflow, parseStateflowFile } from './parser.mjs';
 import { planExecution } from './planner.mjs';
@@ -74,7 +73,12 @@ function loadIrFromArgs(args) {
 }
 
 export function createStateflowMcpHandler(options = {}) {
-  const driverFactory = options.createDriver || ((cfg) => createWebDriver(cfg));
+  const driverFactory =
+    options.createDriver ||
+    (async (cfg) => {
+      const { createWebDriver } = await import('@stateflow/driver-web');
+      return createWebDriver(cfg);
+    });
 
   async function callTool(name, args = {}) {
     try {
@@ -109,7 +113,7 @@ export function createStateflowMcpHandler(options = {}) {
       if (name === 'stateflow_run') {
         const ir = loadIrFromArgs(args);
         if (args?.baseUrl) ir.baseUrl = args.baseUrl;
-        const driver = driverFactory({ cdpUrl: args?.cdpUrl });
+        const driver = await driverFactory({ cdpUrl: args?.cdpUrl });
         const result = await runStateflow(ir, driver, {
           strategy: args?.strategy || (args?.fuzzSteps ? 'fuzz' : 'smart'),
           flowName: args?.flowName,

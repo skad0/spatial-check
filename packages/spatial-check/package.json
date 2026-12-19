@@ -4,6 +4,31 @@
   "type": "module",
   "description": "Geometry-first visual verification for any web or desktop UI — ESLint for live rendered layout.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skad0/spatial-check.git",
+    "directory": "packages/spatial-check"
+  },
+  "homepage": "https://github.com/skad0/spatial-check#readme",
+  "bugs": "https://github.com/skad0/spatial-check/issues",
+  "keywords": [
+    "visual-testing",
+    "layout",
+    "geometry",
+    "playwright",
+    "mcp",
+    "wasm",
+    "cdp",
+    "ui-testing"
+  ],
+  "files": [
+    "src/",
+    "types/",
+    "wasm/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "types": "./types/index.d.ts",
   "bin": {
     "spatial-check": "./src/cli.mjs"
