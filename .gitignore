@@ -1,5 +1,7 @@
 target/
 node_modules/
 packages/spatial-check/wasm/
+examples/react-app/dist/
+examples/react-app/test-results/
 .DS_Store
 *.log

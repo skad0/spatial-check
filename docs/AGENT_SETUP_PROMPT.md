@@ -1,6 +1,6 @@
 # 1-Prompt Agent Setup Guide
 
-Paste the prompt below into your AI coding agent (**Claude Code**, **Codex**, **Cursor**, or **Antigravity**) inside any target app repo to install `@spatial-check/stateflow` + `@spatial-check/driver-web`, wire up MCP tools, author your first `.ui` state spec, and run automated visual/layout verification in one shot.
+Paste the prompt below into your AI coding agent (**Claude Code**, **Codex**, **Cursor**, or **Antigravity**) inside any target app repo to install `@spatial-check/stateflow` + `@spatial-check/driver-web`, wire up MCP tools, author your first `.ui` state spec, and run automated visual/layout verification in one shot. For a full working React 19 + Vite reference project (including a **What It Can & Cannot Test** guide), see [examples/react-app/README.md](../examples/react-app/README.md).
 
 ---
 

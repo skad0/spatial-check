@@ -1,6 +1,12 @@
 # Examples
 
-Runnable HTML bug scenes, multi-state apps, `.ui` Stateflow specs, companion hooks, and custom adapters.
+Runnable full-stack React reference project, HTML bug scenes, multi-state `.ui` Stateflow specs, companion hooks, and custom/Appium adapters.
+
+## Full React 19 + Vite Reference App (`examples/react-app/`)
+
+| Package | Demonstrates |
+|---|---|
+| [examples/react-app/](react-app/README.md) | Complete private monorepo React 19 + Vite SaaS workspace app (**12 states, 25 transitions**) with a 4-step Upgrade Wizard, slide-over Invite Drawer, popover menus, companion hooks, live `?bug=` regression simulator, Playwright matchers, `--html`/`--junit`/`--sarif` CI reports, offline SHA-256 replay, and a **What It Can & Cannot Test** guide. |
 
 ## `.ui` Stateflow Specs (`examples/specs/`)
 

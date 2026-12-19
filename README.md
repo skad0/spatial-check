@@ -213,7 +213,8 @@ Want an AI agent to set everything up in one prompt? Copy [docs/AGENT_SETUP_PROM
 |---|---|
 | [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) | `.ui` DSL syntax, verbs, multi-trigger aliases (`click\|tap`, `\|`), rules & CLI/MCP |
 | [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md) | 1-prompt AI agent setup guide (Web, Electron, Android, iOS, Desktop) |
-| [examples/README.md](examples/README.md) | HTML bug scenes, multi-state `.ui` specs, hooks & custom canvas adapter |
+| [examples/react-app/README.md](examples/react-app/README.md) | Complete React 19 + Vite multi-step E2E reference setup (12 states, 25 transitions) + **What It Can & Cannot Test** guide |
+| [examples/README.md](examples/README.md) | HTML bug scenes, multi-state `.ui` specs, hooks, Appium & custom canvas adapters |
 | [INTERFACE.md](INTERFACE.md) | `SpatialSnapshot`, `Finding`, shared thresholds & v1 SHA-256 recording schema |
 | [DESIGN_SPEC.md](DESIGN_SPEC.md) | Layered architecture, capability tiers (`tier1-bounds` vs `tier2-full-layout`) & `AppDriver` |
 | [CHANGELOG.md](CHANGELOG.md) & [RELEASING.md](RELEASING.md) | Keep a Changelog 1.1.0 & 1-click npm / crates.io releases |
