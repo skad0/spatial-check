@@ -42,7 +42,7 @@
     "./mcp": "./src/mcp.mjs"
   },
   "dependencies": {
-    "spatial-check": "^0.1.1"
+    "@spatial-check/core": "^0.1.1"
   },
   "peerDependencies": {
     "@spatial-check/driver-web": "^0.1.1"

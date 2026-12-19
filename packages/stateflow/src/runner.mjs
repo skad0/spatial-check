@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { audit, diff, saveRecording } from 'spatial-check';
+import { audit, diff, saveRecording } from '@spatial-check/core';
 import { filterRulesByCapabilities, resolveVerbForDriver, validateDriverCapabilities } from './driver.mjs';
 import { parseStateflow } from './parser.mjs';
 import { planExecution, shrinkTrace } from './planner.mjs';

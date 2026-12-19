@@ -54,7 +54,7 @@ node packages/stateflow/src/cli.mjs replay ./rec
 ### 2. Direct `spatial-check` Usage (Playwright, CLI, WASM, Rust)
 ```ts
 import { test, expect } from '@playwright/test';
-import { spatialMatchers, capture, diff } from './packages/spatial-check/src/playwright.mjs';
+import { spatialMatchers, capture, diff } from '@spatial-check/core/playwright';
 
 expect.extend(spatialMatchers);
 

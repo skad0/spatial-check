@@ -4,7 +4,7 @@ This repo is pre-configured to publish **6 npm packages** + **1 Rust crate** + *
 
 ## Packages Published (Topological Order)
 
-1. **`spatial-check`** (`packages/spatial-check` — JS engine + DOM probe + Playwright/CDP + bundled `spatial_check.wasm` + CLI + MCP)
+1. **`@spatial-check/core`** (`packages/spatial-check` — JS engine + DOM probe + Playwright/CDP + bundled `spatial_check.wasm` + CLI + MCP)
 2. **`@spatial-check/stateflow`** (`packages/stateflow` — `.ui` DSL parser, planners, runner, CLI + MCP)
 3. **`@spatial-check/driver-web`**, **`@spatial-check/driver-android`**, **`@spatial-check/driver-ios`**, **`@spatial-check/driver-desktop`** (`packages/drivers/*`)
 4. **`spatial-check`** on **crates.io** (`crates/spatial-check`)
@@ -16,7 +16,7 @@ This repo is pre-configured to publish **6 npm packages** + **1 Rust crate** + *
 1. **Make the repo public** (required for npm `--provenance` and public crates.io links), or omit `--provenance` if keeping private.
 2. **Check package name availability on npm & crates.io:**
    ```sh
-   npm view spatial-check version || echo "available"
+   npm view @spatial-check/core version || echo "available"
    npm view @spatial-check/stateflow version || echo "available"
    cargo search spatial-check --limit 3
    ```

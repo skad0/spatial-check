@@ -1,5 +1,5 @@
 {
-  "name": "spatial-check",
+  "name": "@spatial-check/core",
   "version": "0.1.1",
   "type": "module",
   "description": "Geometry-first visual verification for any web or desktop UI — ESLint for live rendered layout.",

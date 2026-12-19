@@ -28,7 +28,7 @@
     ".": "./src/index.mjs"
   },
   "dependencies": {
-    "spatial-check": "^0.1.1",
+    "@spatial-check/core": "^0.1.1",
     "@spatial-check/stateflow": "^0.1.1"
   },
   "peerDependencies": {

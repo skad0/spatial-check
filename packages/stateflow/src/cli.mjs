@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { formatReport, replayRecording } from 'spatial-check';
+import { formatReport, replayRecording } from '@spatial-check/core';
 import { startStateflowMcpServer } from './mcp.mjs';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflowFile } from './parser.mjs';
