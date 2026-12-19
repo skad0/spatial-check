@@ -2,23 +2,52 @@
 
 **Geometry-first visual verification + declarative `.ui` state-based UI testing for Web, Electron, Android, iOS, Desktop, and Rust.**
 
+> **Quick Links:**
+> [Chains & Stack](#how-the-pieces-chain-together) ·
+> [Pick What You Need](#pick-what-you-need-use-separately-or-together) ·
+> [Output Formats](#output--report-formats) ·
+> [Quick Start](#quick-start) ·
+> [`.ui` Spec Language](docs/SPEC_LANGUAGE.md) ·
+> [1-Prompt Agent Setup](docs/AGENT_SETUP_PROMPT.md) ·
+> [Examples](examples/README.md) ·
+> [Schema & Thresholds](INTERFACE.md) ·
+> [Architecture](DESIGN_SPEC.md) ·
+> [Publishing](RELEASING.md)
+
 Pixel screenshot diffs (`toHaveScreenshot`) break on font anti-aliasing and dynamic data; vision-LLM loops are slow and costly. **spatial-check** instead inspects live rendered bounding boxes and layout metrics in **`< 1 ms`**, catching real visual bugs deterministically with compact reports (~300 tokens for AI agents). **Stateflow** layers a readable `.ui` state-machine DSL on top to auto-explore UI states and transitions across platforms.
+
+---
+
+## How the Pieces Chain Together
+
+```mermaid
+flowchart LR
+  Spec[".ui Spec + hooks.mjs"] --> SF["@spatial-check/stateflow<br/>parse · plan · dual oracle"]
+  SF --> DRV["@spatial-check/driver-*<br/>web · android · ios · desktop"]
+  DRV --> CORE["@spatial-check/core<br/>JS · Rust · WASM oracle"]
+  URL["Live URL / Playwright / Custom Tree"] --> CORE
+  CORE --> OUT["Terminal · --json · --compact/MCP<br/>Mermaid · Failure PNG · SHA-256 Replay"]
+```
+
+**4 Common Usage Chains:**
+1. **Direct Layout Audit (Standalone):** `Playwright test or Live URL` → [`@spatial-check/core`](packages/spatial-check/README.md) → Terminal / `--json` / `--compact` / MCP
+2. **Full Declarative State Testing:** [`.ui` Spec](docs/SPEC_LANGUAGE.md) → [`@spatial-check/stateflow`](packages/stateflow/README.md) → [`driver-web`](packages/drivers/driver-web/README.md) *(or `android` / `ios` / `desktop`)* → `@spatial-check/core` → Coverage + Layout/Semantic Report + Failure PNGs + SHA-256 Recording
+3. **Offline CI Replay (`< 200 ms`, No Browser):** `journey.json + blobs/<sha256>.json` → `npx spatial-check replay` / `npx stateflow replay` / Rust `spatial-check-core replay`
+4. **Native / Custom Tree Audit (No `.ui` Spec):** `Android XML / iOS WDA / macOS AX / Windows UIA / Custom Canvas` → Driver Mapper *(or [examples/origami-adapter.mjs](examples/origami-adapter.mjs))* → `@spatial-check/core` or Rust/WASM `audit()` / `diff()`
 
 ---
 
 ## Pick What You Need (Use Separately or Together)
 
-Every package works cleanly on its own or combined into a full cross-platform stack:
-
-| Goal | Install | Works Standalone? |
-|---|---|---|
-| **Audit existing Playwright tests, live URLs, CI recordings, or custom UI trees** | `@spatial-check/core` *(+ optional `playwright`)* | **Yes** — zero Stateflow required |
-| **Declarative `.ui` specs, Mermaid graphs, test planning & offline replay** | `@spatial-check/stateflow` | **Yes** — add a driver to run against live apps |
-| **Run `.ui` specs on Web, Electron, or Tauri** | `@spatial-check/stateflow` + `@spatial-check/driver-web` + `playwright` | Also plugs into an existing Playwright `page` |
-| **Run `.ui` specs (or audit raw XML) on Android** | `@spatial-check/driver-android` *(+ `stateflow` or `core`)* | Mapper works standalone with `core` |
-| **Run `.ui` specs (or audit WDA/UIKit trees) on iOS** | `@spatial-check/driver-ios` *(+ `stateflow` or `core`)* | Mapper works standalone with `core` |
-| **Run `.ui` specs (or audit macOS AX / Windows UIA)** | `@spatial-check/driver-desktop` *(+ `stateflow` or `core`)* | Mappers work standalone with `core` |
-| **Pure Rust library / native CLI (`spatial-check-core`)** | `cargo add spatial-check` / `cargo install spatial-check` | **Yes** — same rules & SHA-256 recordings as JS/WASM |
+| Goal | Install | Works Standalone? | Usage Guide |
+|---|---|---|---|
+| **Audit Playwright tests, live URLs, CI recordings, or custom UI trees** | `@spatial-check/core` *(+ optional `playwright`)* | **Yes** — zero Stateflow required | [Core README](packages/spatial-check/README.md) |
+| **Declarative `.ui` specs, Mermaid graphs, test planning & offline replay** | `@spatial-check/stateflow` | **Yes** — add a driver to run live apps | [Stateflow README](packages/stateflow/README.md) · [Spec Ref](docs/SPEC_LANGUAGE.md) |
+| **Run `.ui` specs on Web, Electron, or Tauri** | `@spatial-check/stateflow` + `@spatial-check/driver-web` + `playwright` | Also reuses an existing Playwright `page` | [Web Driver README](packages/drivers/driver-web/README.md) |
+| **Run `.ui` specs (or audit raw XML) on Android** | `@spatial-check/driver-android` *(+ `stateflow` or `core`)* | `androidXmlToSpatial()` works standalone | [Android Driver README](packages/drivers/driver-android/README.md) |
+| **Run `.ui` specs (or audit WDA/UIKit trees) on iOS** | `@spatial-check/driver-ios` *(+ `stateflow` or `core`)* | `iosTreeToSpatial()` works standalone | [iOS Driver README](packages/drivers/driver-ios/README.md) |
+| **Run `.ui` specs (or audit macOS AX / Windows UIA)** | `@spatial-check/driver-desktop` *(+ `stateflow` or `core`)* | `macosAxToSpatial()` / `windowsUiaToSpatial()` standalone | [Desktop Driver README](packages/drivers/driver-desktop/README.md) |
+| **Pure Rust library / native CLI (`spatial-check-core`)** | `cargo add spatial-check` / `cargo install spatial-check` | **Yes** — exact JS/WASM rule & recording parity | [Rust Path C](#path-c--rust-library--native-cli-cratesio) · [Schema](INTERFACE.md) |
 
 ---
 
@@ -29,9 +58,27 @@ Every package works cleanly on its own or combined into a full cross-platform st
 - **Before/after `diff()` (with Intentional vs. Coincidental Alignment Filter):**
   `OVERLAP` · `GAP_COLLAPSE` · `ALIGNMENT_DRIFT` · `CONTAINER_CLIP` · `GRID_ROW_CRUSH` · `PEER_ASYMMETRY` · `BREAKPOINT_OVERFLOW`
 
-Compact output for CI & AI agents (`--compact`):
+---
+
+## Output & Report Formats
+
+| Format | Trigger | Best For | Reference |
+|---|---|---|---|
+| **Human Terminal Table** | Default CLI output | Local dev & CI logs | [format.mjs](packages/spatial-check/src/format.mjs) · [runner.mjs](packages/stateflow/src/runner.mjs) |
+| **Full Structured JSON** | `--json` / JS & Rust API | Programmatic CI gates & tooling | [INTERFACE.md §3](INTERFACE.md#3-return-shape) |
+| **Compact Agent JSON (~300 tokens)** | `--compact` / MCP servers | AI coding agents (Claude, Codex, Cursor, Antigravity) | [Core MCP](#path-d--ai-coding-agent-mcp-servers-stdio-json-rpc-20) |
+| **Mermaid `stateDiagram-v2` & IR** | `stateflow graph --mermaid \| --ir \| --plan` | PR diagrams, docs & execution plan inspection | [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) |
+| **Failure-Only PNG Screenshots** | Automatic on failure, `capture screenshot`, or `--screenshots` | Fast visual triage without baseline PNG bloat | [DESIGN_SPEC.md](DESIGN_SPEC.md) |
+| **SHA-256 Recording Bundle** | `--record <dir>` / `replay <dir>` | Deterministic offline CI replay (`< 200 ms`, no browser) | [INTERFACE.md §4](INTERFACE.md#4-canonical-defaults--unified-recording-format-v1) |
+| **HTML Visual / JUnit XML / SARIF 2.1.0** | *Planned (Milestone M4)* | Rich browser artifacts, CI summaries & GitHub Code Scanning | [#17](https://github.com/skad0/spatial-check/issues/17) · [#18](https://github.com/skad0/spatial-check/issues/18) · [#19](https://github.com/skad0/spatial-check/issues/19) |
+
+Exact `--compact` output examples:
 ```json
-{"ok":false,"mode":"audit","ms":0.24,"vp":["desktop-1280","mobile-390"],"n":1,"findings":[{"k":"HORIZONTAL_OVERFLOW","vp":"mobile-390","id":"[data-testid=\"hero-card\"]","msg":"right edge 448px exceeds viewport 390px"}]}
+// @spatial-check/core (`spatial-check audit ... --compact`)
+{"ok":false,"mode":"audit","ms":0.24,"vps":["desktop-1280","mobile-390"],"total":1,"findings":[{"k":"HORIZONTAL_OVERFLOW","vp":"mobile-390","id":"[data-testid=\"hero-card\"]","m":{"overflowRightPx":58,"viewportWidthPx":390}}]}
+
+// @spatial-check/stateflow (`stateflow run ... --compact`)
+{"ok":false,"app":"ActionMenuJourney","strategy":"smart","platform":"web","tier":"tier2-full-layout","ms":412,"cov":{"s":"3/3","t":"3/3"},"total":1,"unique":1,"failures":[{"state":"BrokenMenu","via":"click|tap \"Open broken menu\"","k":"POPOVER_CLIP","vp":"desktop-1280","id":"[data-testid=\"action-menu\"]","m":{"clippedBottomPx":44}}]}
 ```
 
 ---
@@ -167,25 +214,17 @@ Add one or both servers to Claude Code, Cursor, Codex, or Antigravity:
 
 ---
 
-## Package Reference & Docs
+## Documentation Map
 
-| Package / Crate | README / Docs |
+| Guide / Reference | What You'll Find |
 |---|---|
-| [`@spatial-check/core`](packages/spatial-check/README.md) | Geometry engine, DOM probe, Playwright/CDP, WASM, recordings, CLI & MCP |
-| [`@spatial-check/stateflow`](packages/stateflow/README.md) | `.ui` DSL parser, Mermaid exporter, planners, runner, CLI & MCP |
-| [`@spatial-check/driver-web`](packages/drivers/driver-web/README.md) | Web & Electron/Tauri Playwright+CDP driver (`tier2-full-layout`) |
-| [`@spatial-check/driver-android`](packages/drivers/driver-android/README.md) | Android ADB/UIAutomator2 driver & XML mapper |
-| [`@spatial-check/driver-ios`](packages/drivers/driver-ios/README.md) | iOS WDA/XCTest driver, mapper & Swift `#if DEBUG` bridge |
-| [`@spatial-check/driver-desktop`](packages/drivers/driver-desktop/README.md) | macOS AX & Windows UIA driver & mappers |
-| `spatial-check` *(crates.io)* | Pure Rust library (`crates/spatial-check/`) + `spatial-check-core` binary + WASM |
-
-**Deep-dive docs:**
-- [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) — Concise `.ui` DSL syntax, verbs, multi-trigger aliases & rules.
-- [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md) — 1-prompt AI agent setup guide.
-- [INTERFACE.md](INTERFACE.md) — Canonical `SpatialSnapshot`, `Finding`, shared thresholds & v1 recording format.
-- [DESIGN_SPEC.md](DESIGN_SPEC.md) — Architecture & capability-tiered `AppDriver` contract.
-- [examples/README.md](examples/README.md) — Runnable HTML bug scenes, `.ui` specs, hooks & custom adapters.
-- [CHANGELOG.md](CHANGELOG.md) & [RELEASING.md](RELEASING.md) — Keep a Changelog 1.1.0 & 1-click publishing.
+| [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) | Concise `.ui` DSL syntax, verbs, multi-trigger aliases (`click\|tap`, `\|`), rules & CLI/MCP flags |
+| [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md) | 1-prompt copy-paste instructions to have an AI agent set up testing + MCP in any repo |
+| [examples/README.md](examples/README.md) | Runnable HTML bug scenes, multi-state `.ui` specs, companion hooks & custom canvas adapter |
+| [INTERFACE.md](INTERFACE.md) | Canonical `SpatialSnapshot`, `SpatialNode`, `Finding`, shared thresholds & v1 SHA-256 recording format |
+| [DESIGN_SPEC.md](DESIGN_SPEC.md) | Layered architecture, capability tiers (`tier1-bounds` vs `tier2-full-layout`) & `AppDriver` contract |
+| [CHANGELOG.md](CHANGELOG.md) & [RELEASING.md](RELEASING.md) | Keep a Changelog 1.1.0 history & 1-click npm / crates.io release workflow |
+| [AGENTS.md](AGENTS.md) & [WORKFLOW.md](WORKFLOW.md) | Autonomous agent operating instructions, GitHub Milestones/Issues loop & decision registry |
 
 ## Local Development
 
