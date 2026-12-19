@@ -80,8 +80,12 @@ flowchart TD
 ### Concrete `gh` Commands for Agents
 
 ```sh
-# 1. List ready delivery issues in current milestone
-gh issue list --state open --label "agent:ready" --json number,title,milestone,labels
+# 1. Inspect unblocked ready issues (automatically resolves Depends On graph!)
+node scripts/agent-queue.mjs
+node scripts/agent-queue.mjs --json
+
+# 1b. Trace all open delivery issues affected by a decision change
+node scripts/agent-queue.mjs --decision D-003
 
 # 2. Claim an issue
 gh issue edit <N> --remove-label "agent:ready" --add-label "agent:in-progress"
