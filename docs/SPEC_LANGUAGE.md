@@ -134,12 +134,12 @@ npx stateflow validate examples/specs/checkout.ui
 npx stateflow graph examples/specs/checkout.ui --mermaid
 npx stateflow graph examples/specs/checkout.ui --plan --strategy smart
 
-# Run against a live app (strategies: smart | all-paths | explicit | fuzz)
+# Run against a live app (strategies: smart | all-paths | explicit | fuzz) + optional CI reporters
 npx stateflow run examples/specs/checkout.ui --base-url http://localhost:3000 --compact
-npx stateflow run examples/specs/checkout.ui --fuzz 20 --seed 42 --record ./rec
+npx stateflow run examples/specs/checkout.ui --fuzz 20 --seed 42 --record ./rec --html report.html --junit junit.xml --sarif results.sarif
 
 # Replay SHA-256 recording offline (no browser, <200ms)
-npx stateflow replay ./rec
+npx stateflow replay ./rec --html replay.html --junit replay.xml --sarif replay.sarif
 
 # Start stdio MCP server for AI coding agents (stateflow_validate, stateflow_graph, stateflow_run)
 npx stateflow mcp

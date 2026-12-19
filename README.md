@@ -27,7 +27,7 @@ flowchart LR
   SF --> DRV["@spatial-check/driver-*<br/>web · android · ios · desktop"]
   DRV --> CORE["@spatial-check/core<br/>JS · Rust · WASM oracle"]
   URL["Playwright / URL / Custom Tree"] --> CORE
-  CORE --> OUT["Terminal · --json · --compact/MCP<br/>Mermaid · Failure PNG · SHA-256 Replay"]
+  CORE --> OUT["Terminal · --json · --compact/MCP<br/>--html · --junit · --sarif · Mermaid · Replay"]
 ```
 
 1. **Direct Layout Audit:** `Playwright or Live URL` → [`@spatial-check/core`](packages/spatial-check/README.md) → Terminal / `--json` / `--compact` / MCP
@@ -65,6 +65,9 @@ flowchart LR
 | **Terminal Table / Summary** | Default CLI | Local dev & CI logs | [format.mjs](packages/spatial-check/src/format.mjs) · [runner.mjs](packages/stateflow/src/runner.mjs) |
 | **Full JSON** | `--json` / API | Programmatic CI gates | [INTERFACE.md §3](INTERFACE.md#3-return-shape) |
 | **Compact Agent JSON (~300 tok)** | `--compact` / MCP | AI coding agents | [MCP Config](#mcp-servers-stdio-json-rpc-20) |
+| **Self-Contained HTML Report** | `--html <out.html>` | Visual wireframes, bounding-box overlays, screenshots & state timeline | [html.mjs](packages/spatial-check/src/html.mjs) · [stateflow/html.mjs](packages/stateflow/src/html.mjs) |
+| **JUnit XML** | `--junit <out.xml>` | Native CI pass/fail/skip summaries (GitHub, GitLab, Jenkins, CircleCI, Buildkite) | [junit.mjs](packages/spatial-check/src/junit.mjs) · [stateflow/junit.mjs](packages/stateflow/src/junit.mjs) |
+| **GitHub SARIF 2.1.0** | `--sarif <out.sarif>` | GitHub Code Scanning & inline `.ui` PR annotations (`upload-sarif`) | [sarif.mjs](packages/spatial-check/src/sarif.mjs) · [stateflow/sarif.mjs](packages/stateflow/src/sarif.mjs) |
 | **Mermaid & Graph IR** | `stateflow graph --mermaid \| --ir \| --plan` | PR diagrams & plans | [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) |
 | **Failure-Only PNGs** | Auto on failure, `capture screenshot`, or `--screenshots` | Fast visual triage | [DESIGN_SPEC.md](DESIGN_SPEC.md) |
 | **SHA-256 Recording Bundle** | `--record <dir>` / `replay <dir>` | No-browser CI replay | [INTERFACE.md §4](INTERFACE.md#4-canonical-defaults--unified-recording-format-v1) |
@@ -77,6 +80,15 @@ flowchart LR
 {"ok":false,"app":"ActionMenuJourney","strategy":"smart","platform":"web","tier":"tier2-full-layout","ms":412,"cov":{"s":"3/3","t":"3/3"},"total":1,"unique":1,"failures":[{"state":"BrokenMenu","via":"click|tap \"Open broken menu\"","k":"POPOVER_CLIP","vp":"desktop-1280","id":"[data-testid=\"action-menu\"]","m":{"clippedBottomPx":44}}]}
 ```
 
+```yaml
+# GitHub Actions: upload SARIF 2.1.0 annotations alongside HTML & JUnit artifacts
+- run: npx stateflow run tests/ui/app.ui --html report.html --junit junit.xml --sarif results.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: results.sarif
+```
+
 ---
 
 ## CLI Flags & API Reference
@@ -85,31 +97,31 @@ flowchart LR
 
 | Command | Flags |
 |---|---|
-| `audit <url>` | `--viewports 1280,768,390` `--height 900` `--wait-for <sel>` `--ignore <sel>` *(repeatable)* `--min-target 24` `--forbidden <regex>` *(repeatable)* `--fail-on <kinds>` `--json \| --compact` |
+| `audit <url>` | `--viewports 1280,768,390` `--height 900` `--wait-for <sel>` `--ignore <sel>` *(repeatable)* `--min-target 24` `--forbidden <regex>` *(repeatable)* `--fail-on <kinds>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `capture <url>` | `--out <file.json>` `--viewports` `--height` `--wait-for` `--ignore` |
 | `record <url> --out <dir>` | `--name <name>` `--viewports` `--height` `--wait-for` `--ignore` `--json` |
-| `diff <before.json> <after.json>` | `--fail-on <kinds>` `--json \| --compact` |
-| `replay <dir>` | `--json \| --compact` |
+| `diff <before.json> <after.json>` | `--fail-on <kinds>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
+| `replay <dir>` | `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `mcp` | Stdio JSON-RPC 2.0 (`spatial_audit`, `spatial_diff`) |
 
 ### `npx stateflow` (`@spatial-check/stateflow`)
 
 | Command | Flags |
 |---|---|
-| `run <spec.ui>` | `--strategy smart\|all-paths\|explicit\|fuzz` `--flow <name>` `--fuzz <N>` `--seed <S>` `--expand-aliases` `--base-url <url>` `--cdp <url>` `--hooks <file.mjs>` `--screenshots` `--screenshot-dir <dir>` `--record <dir>` `--json \| --compact` |
+| `run <spec.ui>` | `--strategy smart\|all-paths\|explicit\|fuzz` `--flow <name>` `--fuzz <N>` `--seed <S>` `--expand-aliases` `--base-url <url>` `--cdp <url>` `--hooks <file.mjs>` `--screenshots` `--screenshot-dir <dir>` `--record <dir>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `graph <spec.ui>` | `--mermaid \| --ir \| --plan` `--strategy <name>` `--expand-aliases` |
 | `validate <spec.ui>` | `--json` |
-| `replay <dir>` | `--json \| --compact` |
+| `replay <dir>` | `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `mcp` | Stdio JSON-RPC 2.0 (`stateflow_validate`, `stateflow_graph`, `stateflow_run`) |
 
 ### Programmatic APIs
 
 | Package / Import | Key Exports |
 |---|---|
-| `@spatial-check/core` | `audit(snaps, opts)`, `diff(before, after, opts)`, `saveRecording(dir, bundle)`, `replayRecording(dir, opts)`, `formatReport`, `formatCompactForAgent`, `captureDomSnapshot`, `loadWasmEngine` |
+| `@spatial-check/core` | `audit(snaps, opts)`, `diff(before, after, opts)`, `saveRecording(dir, bundle)`, `replayRecording(dir, opts)`, `formatReport`, `formatCompactForAgent`, `formatHtmlReport`, `formatJunitXml`, `formatSarif`, `captureDomSnapshot`, `loadWasmEngine` |
 | `@spatial-check/core/playwright` | `capture(page, opts)`, `auditPage(page, opts)`, `runJourney(page, opts)`, `spatialMatchers`, `launchChromium` |
 | `@spatial-check/core/wasm` | `loadWasmEngine({ wasmPath?, fallbackToJs? })` |
-| `@spatial-check/stateflow` | `parseStateflow`, `parseStateflowFile`, `validateStateGraph`, `exportMermaid`, `planExecution` (`planSmart`, `planAllPaths`, `planExplicit`, `planFuzz`, `shrinkTrace`), `runStateflow`, `formatStateflowReport`, `formatStateflowCompact` |
+| `@spatial-check/stateflow` | `parseStateflow`, `parseStateflowFile`, `validateStateGraph`, `exportMermaid`, `planExecution` (`planSmart`, `planAllPaths`, `planExplicit`, `planFuzz`, `shrinkTrace`), `runStateflow`, `formatStateflowReport`, `formatStateflowCompact`, `formatStateflowHtmlReport`, `formatStateflowJunitXml`, `formatStateflowSarif` |
 | `@spatial-check/driver-web` | `createWebDriver({ page?, cdpUrl?, height?, rootSelector?, ignoreSelectors? })`, `captureSemanticTree` |
 | `@spatial-check/driver-android` | `createAndroidDriver({ packageName, serial?, tier2HookUrl?, fetchHook? })`, `androidXmlToSpatial` |
 | `@spatial-check/driver-ios` | `createIosDriver({ bundleId, wdaUrl?, udid?, swiftHookUrl? })`, `iosTreeToSpatial` |

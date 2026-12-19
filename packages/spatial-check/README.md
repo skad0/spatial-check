@@ -61,13 +61,22 @@ test('interactive transition causes no layout regressions', async ({ page }) => 
 });
 ```
 
-### 2. CLI (Zero Test Code)
+### 2. CLI (Zero Test Code) & CI Reporters
 ```sh
-npx spatial-check audit http://localhost:3000 --viewports 1280,768,390 --min-target 24 --compact
+npx spatial-check audit http://localhost:3000 --viewports 1280,768,390 --min-target 24 --compact --html report.html --junit junit.xml --sarif results.sarif
 npx spatial-check capture http://localhost:3000 --out before.json
-npx spatial-check diff before.json after.json --compact
+npx spatial-check diff before.json after.json --compact --html diff.html --junit diff.xml --sarif diff.sarif
 npx spatial-check record http://localhost:3000 --out ./rec    # saves SHA-256 content-addressed bundle
-npx spatial-check replay ./rec                                # offline CI replay (<200ms, no browser)
+npx spatial-check replay ./rec --html replay.html --junit replay.xml --sarif replay.sarif
+```
+
+Upload SARIF 2.1.0 annotations to GitHub Code Scanning:
+```yaml
+- run: npx spatial-check replay ./rec --sarif results.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: results.sarif
 ```
 
 ### 3. Pure JS, Bundled Rust→WASM, & Offline Recordings
@@ -104,7 +113,7 @@ Exposes `spatial_audit` and `spatial_diff`:
 
 | Import | Contents |
 |---|---|
-| `@spatial-check/core` | `audit`, `diff`, `saveRecording`, `replayRecording`, `formatReport`, `formatCompactForAgent`, `captureDomSnapshot`, `loadWasmEngine` |
+| `@spatial-check/core` | `audit`, `diff`, `saveRecording`, `replayRecording`, `formatReport`, `formatCompactForAgent`, `formatHtmlReport`, `formatJunitXml`, `formatSarif`, `captureDomSnapshot`, `loadWasmEngine` |
 | `@spatial-check/core/playwright` | `capture`, `auditPage`, `runJourney`, `spatialMatchers`, `launchChromium`, `loadPlaywright` |
 | `@spatial-check/core/wasm` | `loadWasmEngine` (loads bundled `spatial_check.wasm` with JS fallback) |
 | `@spatial-check/core/probe` | `captureDomSnapshot` (standalone Shadow-DOM & same-origin iframe DOM probe) |

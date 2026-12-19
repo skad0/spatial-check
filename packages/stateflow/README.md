@@ -70,9 +70,21 @@ npx stateflow run tests/ui/dashboard.ui --cdp http://127.0.0.1:9222 --compact
 npx stateflow run tests/ui/dashboard.ui --strategy explicit --flow export_smoke
 npx stateflow run tests/ui/dashboard.ui --fuzz 25 --seed 42
 
+# Run with CI reporters (self-contained HTML, JUnit XML, GitHub SARIF 2.1.0)
+npx stateflow run tests/ui/dashboard.ui --base-url http://127.0.0.1:3000 --html report.html --junit junit.xml --sarif results.sarif
+
 # Record & replay SHA-256 geometry bundles offline (no browser, <200ms)
 npx stateflow run tests/ui/dashboard.ui --record ./rec
-npx stateflow replay ./rec
+npx stateflow replay ./rec --html replay.html --junit replay.xml --sarif replay.sarif
+```
+
+Upload `.ui`-line SARIF 2.1.0 annotations to GitHub Code Scanning:
+```yaml
+- run: npx stateflow run tests/ui/dashboard.ui --sarif results.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: results.sarif
 ```
 
 ## Programmatic Usage
@@ -111,7 +123,7 @@ Exposes `stateflow_validate`, `stateflow_graph`, and `stateflow_run`:
 
 | Import | Contents |
 |---|---|
-| `@spatial-check/stateflow` | Full API (`parseStateflow`, `parseStateflowFile`, `exportMermaid`, `planExecution`, `runStateflow`, formatters, CLI, MCP) |
+| `@spatial-check/stateflow` | Full API (`parseStateflow`, `parseStateflowFile`, `exportMermaid`, `planExecution`, `runStateflow`, `formatStateflowReport`, `formatStateflowCompact`, `formatStateflowHtmlReport`, `formatStateflowJunitXml`, `formatStateflowSarif`, CLI, MCP) |
 | `@spatial-check/stateflow/parser` | `.ui` DSL parser, `validateStateGraph`, `StateflowSyntaxError` |
 | `@spatial-check/stateflow/mermaid` | `exportMermaid` (`stateDiagram-v2`) |
 | `@spatial-check/stateflow/planner` | `planSmart`, `planAllPaths`, `planExplicit`, `planFuzz`, `shrinkTrace` |

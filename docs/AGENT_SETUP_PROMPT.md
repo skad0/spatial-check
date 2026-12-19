@@ -20,6 +20,7 @@ Set up automated geometry-first visual & state-based UI testing in this reposito
    - If auth or test data is needed, put setup helpers in `tests/ui/app.hooks.mjs` and call them with `do ...()` so `app.ui` stays purely declarative.
 4. Add package scripts to `package.json`:
    - `"test:ui": "stateflow run tests/ui/app.ui --record tests/ui/recordings --compact"`
+   - `"test:ui:ci": "stateflow run tests/ui/app.ui --record tests/ui/recordings --html test-results/ui-report.html --junit test-results/ui-junit.xml --sarif test-results/ui.sarif"`
    - `"test:ui:replay": "stateflow replay tests/ui/recordings"`
    - `"test:ui:graph": "stateflow graph tests/ui/app.ui --mermaid"`
 5. Start the local app, validate `tests/ui/app.ui` (`npx stateflow validate tests/ui/app.ui`), run `npm run test:ui` AND `npm run test:ui:replay`, fix any broken selectors or real layout bugs found, and report the Mermaid state graph + exact pass/fail metrics.
