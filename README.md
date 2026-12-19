@@ -1,51 +1,99 @@
 # spatial-check & Stateflow
 
-**Geometry-first visual verification + declarative `.ui` state-based testing for Web, Electron, Android, iOS, and Desktop.**
+**Geometry-first visual verification + declarative `.ui` state-based UI testing for Web, Electron, Android, iOS, Desktop, and Rust.**
 
-Instead of brittle pixel diffs (`toHaveScreenshot`) or slow vision-LLM screenshot loops, this repo provides two composable layers:
-1. **`@spatial-check/core`** (JS/TS + Rust + bundled `wasm32` WASM) — Pure geometry oracle that audits live rendered bounding boxes in `< 1 ms` and detects horizontal overflow, sibling & non-leaf container overlap, container/popover clipping, CSS Grid row crush, peer asymmetry, tap-target size, forbidden text, and before/after regressions with an intentional-vs-coincidental alignment filter.
-2. **`@spatial-check/stateflow`** — Human- and agent-readable `.ui` Stateflow DSL that compiles to canonical `StateGraphIR` + Mermaid diagrams, auto-generates minimal-reset test paths (`smart`, `all-paths`, `explicit`, seeded `fuzz` + shrinking), and runs a dual fast oracle (geometry + ARIA semantics + failure-only screenshots + SHA-256 offline replay) across pluggable platform drivers.
+Pixel screenshot diffs (`toHaveScreenshot`) break on font anti-aliasing and dynamic data; vision-LLM loops are slow and costly. **spatial-check** instead inspects live rendered bounding boxes and layout metrics in **`< 1 ms`**, catching real visual bugs deterministically with compact reports (~300 tokens for AI agents). **Stateflow** layers a readable `.ui` state-machine DSL on top to auto-explore UI states and transitions across platforms.
 
 ---
 
-## Installation
+## Pick What You Need (Use Separately or Together)
 
-### Web / Electron / Tauri (Stateflow + Playwright)
-```sh
-npm install -D @spatial-check/stateflow @spatial-check/driver-web playwright
-npx playwright install chromium
-```
+Every package works cleanly on its own or combined into a full cross-platform stack:
 
-### Direct Geometry Audits & Playwright Matchers Only
-```sh
-npm install -D @spatial-check/core playwright
-```
+| Goal | Install | Works Standalone? |
+|---|---|---|
+| **Audit existing Playwright tests, live URLs, CI recordings, or custom UI trees** | `@spatial-check/core` *(+ optional `playwright`)* | **Yes** — zero Stateflow required |
+| **Declarative `.ui` specs, Mermaid graphs, test planning & offline replay** | `@spatial-check/stateflow` | **Yes** — add a driver to run against live apps |
+| **Run `.ui` specs on Web, Electron, or Tauri** | `@spatial-check/stateflow` + `@spatial-check/driver-web` + `playwright` | Also plugs into an existing Playwright `page` |
+| **Run `.ui` specs (or audit raw XML) on Android** | `@spatial-check/driver-android` *(+ `stateflow` or `core`)* | Mapper works standalone with `core` |
+| **Run `.ui` specs (or audit WDA/UIKit trees) on iOS** | `@spatial-check/driver-ios` *(+ `stateflow` or `core`)* | Mapper works standalone with `core` |
+| **Run `.ui` specs (or audit macOS AX / Windows UIA)** | `@spatial-check/driver-desktop` *(+ `stateflow` or `core`)* | Mappers work standalone with `core` |
+| **Pure Rust library / native CLI (`spatial-check-core`)** | `cargo add spatial-check` / `cargo install spatial-check` | **Yes** — same rules & SHA-256 recordings as JS/WASM |
 
-### Native Mobile & Desktop Drivers
-```sh
-# Android (ADB + UIAutomator2 XML, optional Compose/View Tier-2 debug hook)
-npm install -D @spatial-check/stateflow @spatial-check/driver-android
+---
 
-# iOS (WebDriverAgent/XCTest + optional #if DEBUG Swift UIWindow Tier-2 bridge)
-npm install -D @spatial-check/stateflow @spatial-check/driver-ios
+## What Layout Bugs It Catches
 
-# Native Desktop (macOS AXUIElement & Windows UIA)
-npm install -D @spatial-check/stateflow @spatial-check/driver-desktop
-```
+- **Single-state `audit()` (no baseline needed):**
+  `HORIZONTAL_OVERFLOW` · `UNINTENDED_OVERLAP` *(leaves & sibling containers)* · `CONTAINER_CLIP` *(overflow-hidden text/child truncation)* · `POPOVER_CLIP` *(dropdowns/menus clipped by ancestor or viewport)* · `GRID_ROW_CRUSH` · `PEER_ASYMMETRY` · `TARGET_TOO_SMALL` *(opt-in tap target size)* · `FORBIDDEN_TEXT` *(opt-in regex for leaked IDs / `{{tokens}}`)*
+- **Before/after `diff()` (with Intentional vs. Coincidental Alignment Filter):**
+  `OVERLAP` · `GAP_COLLAPSE` · `ALIGNMENT_DRIFT` · `CONTAINER_CLIP` · `GRID_ROW_CRUSH` · `PEER_ASYMMETRY` · `BREAKPOINT_OVERFLOW`
 
-### Rust Crate & Native CLI (`crates.io`)
-```sh
-cargo add spatial-check       # library (audit, diff, recordings)
-cargo install spatial-check   # installs `spatial-check-core` native binary
+Compact output for CI & AI agents (`--compact`):
+```json
+{"ok":false,"mode":"audit","ms":0.24,"vp":["desktop-1280","mobile-390"],"n":1,"findings":[{"k":"HORIZONTAL_OVERFLOW","vp":"mobile-390","id":"[data-testid=\"hero-card\"]","msg":"right edge 448px exceeds viewport 390px"}]}
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Declarative `.ui` Stateflow Testing (Recommended)
-Create `tests/ui/dashboard.ui` (see [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) for the full syntax):
+### Path A — Direct Layout Audits with `@spatial-check/core` (Standalone)
 
+```sh
+npm install -D @spatial-check/core playwright
+npx playwright install chromium
+```
+
+**1. In Playwright tests:**
+```ts
+import { test, expect } from '@playwright/test';
+import { spatialMatchers, capture, diff } from '@spatial-check/core/playwright';
+
+expect.extend(spatialMatchers);
+
+test('checkout layout is clean across breakpoints', async ({ page }) => {
+  await page.goto('http://localhost:3000/checkout');
+  await expect(page).toPassSpatialAudit({ viewports: [1280, 768, 390], minTargetPx: 24 });
+});
+
+test('opening filter drawer does not break sibling alignment', async ({ page }) => {
+  await page.goto('http://localhost:3000/checkout');
+  const before = await capture(page, { viewports: [1280, 390] });
+  await page.getByRole('button', { name: 'Filters' }).click();
+  const after = await capture(page, { viewports: [1280, 390] });
+  expect(diff(before, after)).toHaveNoSpatialRegressions();
+});
+```
+
+**2. From the CLI (zero test code):**
+```sh
+npx spatial-check audit http://localhost:3000 --viewports 1280,768,390 --compact
+npx spatial-check capture http://localhost:3000 --out before.json
+npx spatial-check diff before.json after.json
+npx spatial-check record http://localhost:3000 --out ./rec   # SHA-256 content-addressed bundle
+npx spatial-check replay ./rec                               # offline CI check (<200ms, no browser)
+```
+
+**3. Pure JS or bundled Rust→WASM (zero runtime deps, works on any custom UI snapshot):**
+```js
+import { audit, diff } from '@spatial-check/core';
+import { loadWasmEngine } from '@spatial-check/core/wasm';
+
+const engine = await loadWasmEngine(); // loads bundled spatial_check.wasm, auto-falls back to JS
+const report = engine.audit(snapshots, { minTargetPx: 24 });
+```
+
+---
+
+### Path B — Declarative `.ui` Stateflow Testing (`@spatial-check/stateflow` + Driver)
+
+```sh
+npm install -D @spatial-check/stateflow @spatial-check/driver-web playwright
+npx playwright install chromium
+```
+
+Write `tests/ui/dashboard.ui` (full grammar in [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md)):
 ```text
 app Dashboard @ 1280, 768, 390
 base "http://127.0.0.1:3000"
@@ -57,61 +105,46 @@ state Overview (open "/dashboard.html"):
 
 state ExportModal:
   see dialog "Export report", button "Download"
+  keep: alignment, gaps
   capture screenshot
   -> press Escape | click|tap "Cancel" => Overview
 ```
 
-Run via the installed `stateflow` CLI:
+Run, visualize, fuzz, or replay:
 ```sh
-# Validate spec & export Mermaid state diagram
 npx stateflow validate tests/ui/dashboard.ui
 npx stateflow graph tests/ui/dashboard.ui --mermaid
-
-# Run against live app (smart all-transitions coverage, compact JSON for agents)
 npx stateflow run tests/ui/dashboard.ui --base-url http://127.0.0.1:3000 --compact
-
-# Save & replay SHA-256 recording offline (no browser, <200ms)
-npx stateflow run tests/ui/dashboard.ui --record ./rec
-npx stateflow replay ./rec
+npx stateflow run tests/ui/dashboard.ui --cdp http://127.0.0.1:9222 --compact   # Electron / Tauri
+npx stateflow run tests/ui/dashboard.ui --record ./rec && npx stateflow replay ./rec
 ```
 
-For Electron or Tauri apps, attach over CDP:
-```sh
-npx stateflow run tests/ui/app.ui --cdp http://127.0.0.1:9222 --compact
-```
+For mobile or native desktop, swap `@spatial-check/driver-web` for:
+- [`@spatial-check/driver-android`](packages/drivers/driver-android/README.md) — ADB + UIAutomator2 (`tier1-bounds`, optional Tier-2 hook)
+- [`@spatial-check/driver-ios`](packages/drivers/driver-ios/README.md) — WebDriverAgent + `#if DEBUG` Swift Tier-2 bridge
+- [`@spatial-check/driver-desktop`](packages/drivers/driver-desktop/README.md) — macOS `AXUIElement` & Windows UIA
 
-### 2. Direct `@spatial-check/core` Usage (Playwright, CLI, WASM, Rust)
-```ts
-import { test, expect } from '@playwright/test';
-import { spatialMatchers } from '@spatial-check/core/playwright';
+---
 
-expect.extend(spatialMatchers);
-
-test('checkout layout passes across viewports', async ({ page }) => {
-  await page.goto('http://localhost:3000/checkout');
-  await expect(page).toPassSpatialAudit({ viewports: [1280, 768, 390] });
-});
-```
+### Path C — Rust Library & Native CLI (`crates.io`)
 
 ```sh
-# CLI: audit, capture, record, diff, replay
-npx spatial-check audit http://localhost:3000 --viewports 1280,768,390 --compact
-npx spatial-check capture http://localhost:3000 --out before.json
-npx spatial-check diff before.json after.json
-npx spatial-check record http://localhost:3000 --out ./rec
-npx spatial-check replay ./rec
+cargo add spatial-check       # library: audit(), diff(), save_recording(), replay_recording()
+cargo install spatial-check   # CLI binary: spatial-check-core <audit|diff|replay>
 ```
 
-```js
-// Pure JS or bundled Rust->WASM geometry engine (zero npm deps, automatic JS fallback)
-import { loadWasmEngine } from '@spatial-check/core/wasm';
+```rust
+use spatial_check::{audit, diff, AuditOptions, DiffOptions, SpatialSnapshot};
 
-const engine = await loadWasmEngine();
-const report = engine.audit(snapshots);
+let report = audit(&snapshots, &AuditOptions::default());
+assert!(report.ok, "layout findings: {:?}", report.findings);
 ```
 
-### 3. AI Coding Agent MCP Servers (Stdio JSON-RPC 2.0)
-Add either or both servers to your MCP client config (Claude Code, Cursor, Codex, Antigravity):
+---
+
+### Path D — AI Coding Agent MCP Servers (Stdio JSON-RPC 2.0)
+
+Add one or both servers to Claude Code, Cursor, Codex, or Antigravity:
 
 ```json
 {
@@ -128,44 +161,40 @@ Add either or both servers to your MCP client config (Claude Code, Cursor, Codex
 }
 ```
 
-- **Stateflow MCP** (`stateflow mcp`) exposes `stateflow_validate`, `stateflow_graph`, `stateflow_run`.
-- **Spatial-Check MCP** (`spatial-check mcp`) exposes `spatial_audit`, `spatial_diff`.
-- Want an AI agent to wire everything up in your app automatically? Paste [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md).
+- **`stateflow mcp`** → `stateflow_validate`, `stateflow_graph`, `stateflow_run`
+- **`spatial-check mcp`** → `spatial_audit`, `spatial_diff`
+- Want an AI agent to set everything up in one prompt? Copy [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md).
 
 ---
 
-## Documentation
+## Package Reference & Docs
 
-- [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) — Concise `.ui` Stateflow spec language reference (syntax, multi-trigger aliases, verbs, rules, CLI/MCP).
-- [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md) — **1-prompt copy-paste guide** to have an AI coding agent set up testing & MCP in any repo.
-- [INTERFACE.md](INTERFACE.md) — Canonical `SpatialSnapshot`, `Finding`, shared thresholds, and unified v1 SHA-256 recording format.
-- [DESIGN_SPEC.md](DESIGN_SPEC.md) — Layered architecture, capability-tiered driver contract, and platform mappings.
-- [examples/README.md](examples/README.md) — Runnable HTML bug scenes, multi-state apps, `.ui` specs, companion hooks, and custom adapters.
-- [CHANGELOG.md](CHANGELOG.md) & [RELEASING.md](RELEASING.md) — Keep a Changelog 1.1.0 history & 1-click npm / crates.io release guide.
+| Package / Crate | README / Docs |
+|---|---|
+| [`@spatial-check/core`](packages/spatial-check/README.md) | Geometry engine, DOM probe, Playwright/CDP, WASM, recordings, CLI & MCP |
+| [`@spatial-check/stateflow`](packages/stateflow/README.md) | `.ui` DSL parser, Mermaid exporter, planners, runner, CLI & MCP |
+| [`@spatial-check/driver-web`](packages/drivers/driver-web/README.md) | Web & Electron/Tauri Playwright+CDP driver (`tier2-full-layout`) |
+| [`@spatial-check/driver-android`](packages/drivers/driver-android/README.md) | Android ADB/UIAutomator2 driver & XML mapper |
+| [`@spatial-check/driver-ios`](packages/drivers/driver-ios/README.md) | iOS WDA/XCTest driver, mapper & Swift `#if DEBUG` bridge |
+| [`@spatial-check/driver-desktop`](packages/drivers/driver-desktop/README.md) | macOS AX & Windows UIA driver & mappers |
+| `spatial-check` *(crates.io)* | Pure Rust library (`crates/spatial-check/`) + `spatial-check-core` binary + WASM |
 
----
-
-## Packages & Monorepo Layout
-
-| Package / Crate | Path | Role |
-|---|---|---|
-| `spatial-check` *(crates.io)* | `crates/spatial-check/` | Pure Rust geometry engine (`spatial-check-core` binary + `wasm32-unknown-unknown` cdylib) |
-| `@spatial-check/core` | `packages/spatial-check/` | Zero-dep JS geometry oracle, Shadow-DOM/iframe DOM probe, Playwright/CDP adapter, bundled WASM loader, recordings, CLI & MCP |
-| `@spatial-check/stateflow` | `packages/stateflow/` | `.ui` DSL parser, JSON `StateGraphIR`, Mermaid exporter, 4 graph planners + trace shrinking, dual oracle runner, CLI & MCP |
-| `@spatial-check/driver-web` | `packages/drivers/driver-web/` | Web & Electron/Tauri Playwright+CDP driver (`tier2-full-layout`) |
-| `@spatial-check/driver-android` | `packages/drivers/driver-android/` | Android ADB/UIAutomator2 XML driver (`tier1-bounds`, optional Compose/View Tier-2 hook) |
-| `@spatial-check/driver-ios` | `packages/drivers/driver-ios/` | iOS WDA/XCTest driver (`tier1-bounds`) + `#if DEBUG` Swift `UIWindow` Tier-2 bridge |
-| `@spatial-check/driver-desktop` | `packages/drivers/driver-desktop/` | Native macOS `AXUIElement` & Windows UIA drivers (`tier1-bounds`) |
-| *Examples* | `examples/` | HTML layout bug scenes, multi-state apps, `.ui` specs, companion hooks & custom graph adapter |
+**Deep-dive docs:**
+- [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) — Concise `.ui` DSL syntax, verbs, multi-trigger aliases & rules.
+- [docs/AGENT_SETUP_PROMPT.md](docs/AGENT_SETUP_PROMPT.md) — 1-prompt AI agent setup guide.
+- [INTERFACE.md](INTERFACE.md) — Canonical `SpatialSnapshot`, `Finding`, shared thresholds & v1 recording format.
+- [DESIGN_SPEC.md](DESIGN_SPEC.md) — Architecture & capability-tiered `AppDriver` contract.
+- [examples/README.md](examples/README.md) — Runnable HTML bug scenes, `.ui` specs, hooks & custom adapters.
+- [CHANGELOG.md](CHANGELOG.md) & [RELEASING.md](RELEASING.md) — Keep a Changelog 1.1.0 & 1-click publishing.
 
 ## Local Development
 
 ```sh
-npm install                  # link workspaces & Playwright
-npm test                     # JS + WASM + parity + Stateflow + driver unit suites
-npm run test:e2e             # live headless-Chromium E2E tests
-npm run build:wasm           # rebuild packages/spatial-check/wasm/spatial_check.wasm
-npm run test:rust            # Rust core unit, stress & CLI tests
+npm install            # link workspaces & Playwright
+npm test               # JS + WASM + parity + Stateflow + driver unit suites
+npm run test:e2e       # live headless-Chromium E2E tests
+npm run build:wasm     # rebuild packages/spatial-check/wasm/spatial_check.wasm
+npm run test:rust      # Rust unit, stress & CLI tests
 ```
 
 ## License
