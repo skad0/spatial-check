@@ -68,7 +68,6 @@ flowchart LR
 | **Mermaid & Graph IR** | `stateflow graph --mermaid \| --ir \| --plan` | PR diagrams & plans | [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) |
 | **Failure-Only PNGs** | Auto on failure, `capture screenshot`, or `--screenshots` | Fast visual triage | [DESIGN_SPEC.md](DESIGN_SPEC.md) |
 | **SHA-256 Recording Bundle** | `--record <dir>` / `replay <dir>` | No-browser CI replay | [INTERFACE.md §4](INTERFACE.md#4-canonical-defaults--unified-recording-format-v1) |
-| **HTML / JUnit XML / SARIF 2.1.0** | *Planned (M4)* | Visual artifacts & PR annotations | [#17](https://github.com/skad0/spatial-check/issues/17) · [#18](https://github.com/skad0/spatial-check/issues/18) · [#19](https://github.com/skad0/spatial-check/issues/19) |
 
 ```json
 // spatial-check --compact
