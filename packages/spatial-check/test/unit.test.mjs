@@ -88,6 +88,25 @@ describe('audit() — all 8 single-state rules', () => {
     assert.equal(report.findings[0].metrics.overlapYPx, 15);
   });
 
+  it('2b. detects UNINTENDED_OVERLAP between non-leaf sibling containers while skipping inline wrappers', () => {
+    const snap = makeSnap([
+      makeNode({ id: 'card-1', parentId: 'cards', isLeaf: false, display: 'flex', rect: { x: 10, y: 10, w: 180, h: 120 } }),
+      makeNode({ id: 'card-1-title', parentId: 'card-1', isLeaf: true, rect: { x: 20, y: 20, w: 140, h: 24 } }),
+      makeNode({ id: 'card-2', parentId: 'cards', isLeaf: false, display: 'flex', rect: { x: 150, y: 20, w: 180, h: 120 } }),
+      makeNode({ id: 'card-2-title', parentId: 'card-2', isLeaf: true, rect: { x: 160, y: 30, w: 140, h: 24 } }),
+      // Inline non-leaf wrappers (e.g. wrapped spans) should NOT trigger container overlap
+      makeNode({ id: 'span-a', parentId: 'para', isLeaf: false, display: 'inline', rect: { x: 10, y: 200, w: 200, h: 40 } }),
+      makeNode({ id: 'span-b', parentId: 'para', isLeaf: false, display: 'inline', rect: { x: 100, y: 200, w: 200, h: 40 } }),
+    ]);
+    const report = audit([snap]);
+    assert.equal(report.ok, false);
+    const overlaps = report.findings.filter((f) => f.kind === 'UNINTENDED_OVERLAP');
+    assert.equal(overlaps.length, 1);
+    assert.equal(overlaps[0].nodeId, 'card-1');
+    assert.equal(overlaps[0].secondaryNodeId, 'card-2');
+    assert.equal(overlaps[0].metrics.overlapXPx, 40);
+  });
+
   it('3. detects CONTAINER_CLIP via scroll overflow and via direct child overflow', () => {
     const snap = makeSnap([
       makeNode({
@@ -181,6 +200,35 @@ describe('audit() — all 8 single-state rules', () => {
     assert.equal(report.findings[0].kind, 'GRID_ROW_CRUSH');
     assert.equal(report.findings[0].nodeId, 'grid-title');
     assert.equal(report.findings[0].metrics.excessPx, 48);
+  });
+
+  it('5b. exempts vertically scrollable grid cells (overflowY: auto|scroll) from GRID_ROW_CRUSH', () => {
+    const snap = makeSnap([
+      makeNode({
+        id: 'scroll-pane',
+        rect: { x: 20, y: 20, w: 260, h: 80 },
+        overflowY: 'auto',
+        scrollHeight: 320,
+        clientHeight: 80,
+        gridRow: 1,
+        gridCol: 1,
+        gridRowTrackPx: 80,
+      }),
+      makeNode({
+        id: 'clamped-pane',
+        rect: { x: 20, y: 120, w: 260, h: 80 },
+        overflowY: 'hidden',
+        scrollHeight: 140,
+        clientHeight: 80,
+        gridRow: 2,
+        gridCol: 1,
+        gridRowTrackPx: 80,
+      }),
+    ]);
+    const report = audit([snap]);
+    const crushes = report.findings.filter((f) => f.kind === 'GRID_ROW_CRUSH');
+    assert.equal(crushes.length, 1);
+    assert.equal(crushes[0].nodeId, 'clamped-pane');
   });
 
   it('6. detects PEER_ASYMMETRY in same horizontal band, ignoring stacked bands', () => {
@@ -322,6 +370,45 @@ describe('diff() — all 7 regression rules + VC-11 coincidental alignment filte
     const report = diff([before], [after]);
     assert.equal(report.ok, true);
     assert.equal(report.findings.length, 0);
+  });
+
+  it('detects worsened pre-existing CONTAINER_CLIP, GRID_ROW_CRUSH, PEER_ASYMMETRY, BREAKPOINT_OVERFLOW, and non-leaf OVERLAP', () => {
+    const before = makeSnap(
+      [
+        makeNode({ id: 'card-a', parentId: 'deck', isLeaf: false, display: 'block', rect: { x: 10, y: 10, w: 150, h: 80 } }),
+        makeNode({ id: 'card-b', parentId: 'deck', isLeaf: false, display: 'block', rect: { x: 180, y: 10, w: 150, h: 80 } }),
+        makeNode({ id: 'clip-box', rect: { x: 10, y: 120, w: 120, h: 32 }, overflow: 'hidden', scrollWidth: 140, clientWidth: 120 }),
+        makeNode({ id: 'grid-cell', rect: { x: 10, y: 170, w: 200, h: 48 }, scrollHeight: 60, gridRowTrackPx: 48 }),
+        makeNode({ id: 'peer-1', parentId: 'peers', peerGroup: 'cards', rect: { x: 10, y: 240, w: 140, h: 100 } }),
+        makeNode({ id: 'peer-2', parentId: 'peers', peerGroup: 'cards', rect: { x: 170, y: 240, w: 140, h: 112 } }),
+        makeNode({ id: 'wide-btn', rect: { x: 20, y: 380, w: 390, h: 40 } }), // already overflows by 20px
+      ],
+      { viewportId: 'mobile-390', viewportWidthPx: 390 },
+    );
+
+    // Same defects unchanged (or within <3px noise) -> 0 regressions
+    const unchanged = diff([before], [structuredClone(before)]);
+    assert.equal(unchanged.ok, true, `Unchanged pre-existing defects should pass, got: ${JSON.stringify(unchanged.findings)}`);
+
+    const afterWorse = makeSnap(
+      [
+        makeNode({ id: 'card-a', parentId: 'deck', isLeaf: false, display: 'block', rect: { x: 10, y: 10, w: 200, h: 80 } }),
+        makeNode({ id: 'card-b', parentId: 'deck', isLeaf: false, display: 'block', rect: { x: 180, y: 10, w: 150, h: 80 } }),
+        makeNode({ id: 'clip-box', rect: { x: 10, y: 120, w: 120, h: 32 }, overflow: 'hidden', scrollWidth: 180, clientWidth: 120 }),
+        makeNode({ id: 'grid-cell', rect: { x: 10, y: 170, w: 200, h: 48 }, scrollHeight: 90, gridRowTrackPx: 48 }),
+        makeNode({ id: 'peer-1', parentId: 'peers', peerGroup: 'cards', rect: { x: 10, y: 240, w: 140, h: 100 } }),
+        makeNode({ id: 'peer-2', parentId: 'peers', peerGroup: 'cards', rect: { x: 170, y: 240, w: 140, h: 140 } }),
+        makeNode({ id: 'wide-btn', rect: { x: 20, y: 380, w: 430, h: 40 } }), // overflow grew from 20px -> 60px
+      ],
+      { viewportId: 'mobile-390', viewportWidthPx: 390 },
+    );
+
+    const worse = diff([before], [afterWorse]);
+    assert.equal(worse.ok, false);
+    const kinds = new Set(worse.findings.map((f) => f.kind));
+    for (const expected of ['OVERLAP', 'CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'PEER_ASYMMETRY', 'BREAKPOINT_OVERFLOW']) {
+      assert.ok(kinds.has(expected), `Expected worsened ${expected}, got: ${[...kinds].join(', ')}`);
+    }
   });
 });
 

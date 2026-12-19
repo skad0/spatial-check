@@ -27,6 +27,11 @@ export function isContainedAxis(axisVal, shorthandVal) {
   return v === 'hidden' || v === 'clip' || v === 'auto' || v === 'scroll';
 }
 
+export function isScrollAxis(axisVal, shorthandVal) {
+  const v = axisVal || shorthandVal || 'visible';
+  return v === 'auto' || v === 'scroll';
+}
+
 export function sortFindings(findings) {
   return findings.sort((a, b) => {
     if (a.viewportId !== b.viewportId) return a.viewportId < b.viewportId ? -1 : 1;
@@ -92,7 +97,10 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
 
   for (const n of snapshot.nodes || []) {
     if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
-    if (!n.isLeaf || n.isFloating || n.isPopover) continue;
+    if (n.isFloating || n.isPopover) continue;
+    // Allow both leaf siblings and non-leaf container siblings (e.g. overlapping cards/sections),
+    // while skipping inline non-leaf wrappers whose multi-line bounding boxes legitimately intersect.
+    if (!n.isLeaf && n.display === 'inline') continue;
     if (!n.parentId || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
     let list = groups.get(n.parentId);
     if (!list) {
@@ -105,17 +113,21 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
   const hits = [];
   for (const siblings of groups.values()) {
     if (siblings.length < 2) continue;
-    const sorted = siblings.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    // Sweep-line sorted by rect.x for O(N log N) average performance on large containers.
+    const sorted = siblings.slice().sort((a, b) => a.rect.x - b.rect.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (let i = 0; i < sorted.length; i++) {
       const a = sorted[i];
+      const aRight = a.rect.x + a.rect.w;
       for (let j = i + 1; j < sorted.length; j++) {
         const b = sorted[j];
-        const ix = Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
+        if (b.rect.x >= aRight - overlapFloorPx) break;
+        const ix = Math.min(aRight, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
         const iy = Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y);
         if (ix > overlapFloorPx && iy > overlapFloorPx) {
+          const [first, second] = a.id <= b.id ? [a, b] : [b, a];
           hits.push({
-            a,
-            b,
+            a: first,
+            b: second,
             overlapXPx: roundPx(ix),
             overlapYPx: roundPx(iy),
             overlapAreaPx: roundPx(ix * iy),
@@ -317,14 +329,17 @@ export function detectGridRowCrushes(snapshot, opts = {}) {
     if (n.ignored || (ignoreSet && ignoreSet.has(n.id))) continue;
     if (typeof n.gridRowTrackPx !== 'number' || n.gridRowTrackPx <= 0) continue;
     if (!n.rect) continue;
-    const effectiveH = Math.max(n.rect.h || 0, n.scrollHeight || 0);
+    const scrollsY = isScrollAxis(n.overflowY, n.overflow);
+    const rectH = n.rect.h || 0;
+    const scrollH = typeof n.scrollHeight === 'number' ? n.scrollHeight : rectH;
+    const effectiveH = !scrollsY && scrollH > rectH ? scrollH : rectH;
     const excessPx = effectiveH - n.gridRowTrackPx;
     if (excessPx > noiseFloorPx) {
       hits.push({
         node: n,
         trackPx: roundPx(n.gridRowTrackPx),
-        actualHeightPx: roundPx(n.rect.h || 0),
-        scrollHeightPx: roundPx(n.scrollHeight || 0),
+        actualHeightPx: roundPx(rectH),
+        scrollHeightPx: roundPx(scrollH),
         excessPx: roundPx(excessPx),
       });
     }

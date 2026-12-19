@@ -156,22 +156,23 @@ fn check_unintended_overlap(
     opts: &AuditOptions,
     out: &mut Vec<Finding>,
 ) {
-    let mut leaves_by_parent: BTreeMap<&str, Vec<&SpatialNode>> = BTreeMap::new();
+    let mut siblings_by_parent: BTreeMap<&str, Vec<&SpatialNode>> = BTreeMap::new();
     for node in &snapshot.nodes {
         if node.is_ignored(&opts.ignore_selectors)
             || node.is_floating
-            || !node.is_leaf
+            || node.is_popover
+            || (!node.is_leaf && node.display.eq_ignore_ascii_case("inline"))
             || node.rect.w <= 0.0
             || node.rect.h <= 0.0
         {
             continue;
         }
         if let Some(parent_id) = node.parent_id.as_deref() {
-            leaves_by_parent.entry(parent_id).or_default().push(node);
+            siblings_by_parent.entry(parent_id).or_default().push(node);
         }
     }
 
-    for mut siblings in leaves_by_parent.into_values() {
+    for mut siblings in siblings_by_parent.into_values() {
         if siblings.len() < 2 {
             continue;
         }

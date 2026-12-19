@@ -293,20 +293,25 @@ export function diff(before, after, options = {}) {
       }
     }
 
-    // 4. CONTAINER_CLIP (NEW clip in after)
+    // 4. CONTAINER_CLIP (NEW or worsened clip in after)
     if (isRuleEnabled('CONTAINER_CLIP', opts.rules)) {
       const beforePop = detectPopoverClips(beforeSnap, checkOpts);
       const afterPop = detectPopoverClips(afterSnap, checkOpts);
-      const beforeClips = new Set(
+      const beforeClips = new Map(
         detectContainerClips(beforeSnap, { ...checkOpts, popoverClippingAncestors: beforePop.clippingAncestorIds })
-          .map((h) => `${h.node.id}\0${h.child ? h.child.id : ''}`),
+          .map((h) => [`${h.node.id}\0${h.child ? h.child.id : ''}`, h]),
       );
       for (const h of detectContainerClips(afterSnap, {
         ...checkOpts,
         popoverClippingAncestors: afterPop.clippingAncestorIds,
       })) {
         const key = `${h.node.id}\0${h.child ? h.child.id : ''}`;
-        if (!beforeClips.has(key)) {
+        const prev = beforeClips.get(key);
+        const worsened =
+          !prev ||
+          (h.clipXPx > opts.clipTolPx && h.clipXPx - prev.clipXPx >= opts.noiseFloorPx) ||
+          (h.clipYPx > opts.clipTolPx && h.clipYPx - prev.clipYPx >= opts.noiseFloorPx);
+        if (worsened) {
           findings.push({
             kind: 'CONTAINER_CLIP',
             severity: 'error',
@@ -314,11 +319,13 @@ export function diff(before, after, options = {}) {
             nodeId: h.node.id,
             ...(h.child ? { secondaryNodeId: h.child.id } : {}),
             message: h.child
-              ? `New container clip: ${h.node.id} clips ${h.child.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`
-              : `New container clip on ${h.node.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`,
+              ? `${prev ? 'Worsened' : 'New'} container clip: ${h.node.id} clips ${h.child.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`
+              : `${prev ? 'Worsened' : 'New'} container clip on ${h.node.id} (x:${h.clipXPx}px, y:${h.clipYPx}px)`,
             metrics: {
               clipXPx: h.clipXPx,
               clipYPx: h.clipYPx,
+              beforeClipXPx: prev ? prev.clipXPx : 0,
+              beforeClipYPx: prev ? prev.clipYPx : 0,
               reason: h.reason,
             },
           });
@@ -326,68 +333,83 @@ export function diff(before, after, options = {}) {
       }
     }
 
-    // 5. GRID_ROW_CRUSH (NEW grid track crush in after)
+    // 5. GRID_ROW_CRUSH (NEW or worsened grid track crush in after)
     if (isRuleEnabled('GRID_ROW_CRUSH', opts.rules)) {
-      const beforeCrushes = new Set(detectGridRowCrushes(beforeSnap, checkOpts).map((h) => h.node.id));
+      const beforeCrushes = new Map(detectGridRowCrushes(beforeSnap, checkOpts).map((h) => [h.node.id, h]));
       for (const h of detectGridRowCrushes(afterSnap, checkOpts)) {
-        if (!beforeCrushes.has(h.node.id)) {
+        const prev = beforeCrushes.get(h.node.id);
+        if (!prev || h.excessPx - prev.excessPx >= opts.noiseFloorPx) {
           findings.push({
             kind: 'GRID_ROW_CRUSH',
             severity: 'error',
             viewportId: vpId,
             nodeId: h.node.id,
-            message: `New grid row crush: ${h.node.id} exceeds ${h.trackPx}px track by ${h.excessPx}px`,
+            message: `${prev ? 'Worsened' : 'New'} grid row crush: ${h.node.id} exceeds ${h.trackPx}px track by ${h.excessPx}px`,
             metrics: {
               trackPx: h.trackPx,
               actualHeightPx: h.actualHeightPx,
               scrollHeightPx: h.scrollHeightPx,
               excessPx: h.excessPx,
+              beforeExcessPx: prev ? prev.excessPx : 0,
             },
           });
         }
       }
     }
 
-    // 6. PEER_ASYMMETRY (NEW peer height divergence in after)
+    // 6. PEER_ASYMMETRY (NEW or worsened peer height divergence in after)
     if (isRuleEnabled('PEER_ASYMMETRY', opts.rules)) {
-      const beforeAsym = new Set(
-        detectPeerAsymmetries(beforeSnap, checkOpts).map((h) => `${h.peerGroup}\0${pairKey(h.maxItem.id, h.minItem.id)}`),
+      const beforeAsym = new Map(
+        detectPeerAsymmetries(beforeSnap, checkOpts).map((h) => [
+          `${h.peerGroup}\0${pairKey(h.maxItem.id, h.minItem.id)}`,
+          h,
+        ]),
       );
       for (const h of detectPeerAsymmetries(afterSnap, checkOpts)) {
         const key = `${h.peerGroup}\0${pairKey(h.maxItem.id, h.minItem.id)}`;
-        if (!beforeAsym.has(key)) {
+        const prev = beforeAsym.get(key);
+        if (!prev || h.deltaPx - prev.deltaPx >= opts.noiseFloorPx) {
           findings.push({
             kind: 'PEER_ASYMMETRY',
             severity: 'error',
             viewportId: vpId,
             nodeId: h.maxItem.id,
             secondaryNodeId: h.minItem.id,
-            message: `New peer asymmetry: ${h.maxItem.id} (${h.maxHeightPx}px) vs ${h.minItem.id} (${h.minHeightPx}px), delta ${h.deltaPx}px`,
+            message: `${prev ? 'Worsened' : 'New'} peer asymmetry: ${h.maxItem.id} (${h.maxHeightPx}px) vs ${h.minItem.id} (${h.minHeightPx}px), delta ${h.deltaPx}px`,
             metrics: {
               peerGroup: h.peerGroup,
               maxHeightPx: h.maxHeightPx,
               minHeightPx: h.minHeightPx,
               deltaPx: h.deltaPx,
+              beforeDeltaPx: prev ? prev.deltaPx : 0,
             },
           });
         }
       }
     }
 
-    // 7. BREAKPOINT_OVERFLOW (NEW horizontal overflow in after)
+    // 7. BREAKPOINT_OVERFLOW (NEW or worsened horizontal overflow in after)
     if (isRuleEnabled('BREAKPOINT_OVERFLOW', opts.rules)) {
-      const beforeOverflows = new Set(detectHorizontalOverflows(beforeSnap, checkOpts).map((h) => h.node.id));
+      const beforeOverflows = new Map(
+        detectHorizontalOverflows(beforeSnap, checkOpts).map((h) => [
+          h.node.id,
+          Math.max(h.overflowRightPx, h.overflowLeftPx),
+        ]),
+      );
       for (const h of detectHorizontalOverflows(afterSnap, checkOpts)) {
-        if (!beforeOverflows.has(h.node.id)) {
+        const prevMax = beforeOverflows.get(h.node.id);
+        const afterMax = Math.max(h.overflowRightPx, h.overflowLeftPx);
+        if (prevMax === undefined || afterMax - prevMax >= opts.noiseFloorPx) {
           findings.push({
             kind: 'BREAKPOINT_OVERFLOW',
             severity: 'error',
             viewportId: vpId,
             nodeId: h.node.id,
-            message: `New horizontal overflow on ${h.node.id} at ${vpId} (right ${h.overflowRightPx}px, left ${h.overflowLeftPx}px)`,
+            message: `${prevMax !== undefined ? 'Worsened' : 'New'} horizontal overflow on ${h.node.id} at ${vpId} (right ${h.overflowRightPx}px, left ${h.overflowLeftPx}px)`,
             metrics: {
               overflowRightPx: h.overflowRightPx,
               overflowLeftPx: h.overflowLeftPx,
+              beforeOverflowPx: prevMax ?? 0,
               nodeRightPx: h.nodeRightPx,
               nodeLeftPx: h.nodeLeftPx,
               viewportWidthPx: h.viewportWidthPx,
