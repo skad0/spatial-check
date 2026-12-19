@@ -4,7 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { audit, diff, formatHtmlReport, formatJunitXml, replayRecording, saveRecording } from '../src/index.mjs';
+import {
+  audit,
+  diff,
+  formatHtmlReport,
+  formatJunitXml,
+  formatSarif,
+  replayRecording,
+  saveRecording,
+} from '../src/index.mjs';
 import { runCli } from '../src/cli.mjs';
 
 function makeBufferStream() {
@@ -387,6 +395,188 @@ describe('@spatial-check/core JUnit XML Reporter (--junit)', () => {
       // Missing arg -> exit 2
       assert.equal(
         await runCli(['replay', recDir, '--junit'], { stdout: makeBufferStream(), stderr: makeBufferStream() }),
+        2,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+function assertValidSarif210(sarif, expectedDriverName) {
+  assert.equal(sarif.$schema, 'https://json.schemastore.org/sarif-2.1.0.json');
+  assert.equal(sarif.version, '2.1.0');
+  assert.ok(Array.isArray(sarif.runs) && sarif.runs.length === 1);
+  const run = sarif.runs[0];
+  assert.equal(run.tool.driver.name, expectedDriverName);
+  assert.match(run.tool.driver.version, /^\d+\.\d+\.\d+/);
+  assert.ok(run.tool.driver.informationUri.startsWith('https://'));
+  assert.ok(Array.isArray(run.tool.driver.rules) && run.tool.driver.rules.length >= 15);
+
+  const ruleMap = new Map(run.tool.driver.rules.map((r, i) => [r.id, { rule: r, index: i }]));
+  assert.equal(ruleMap.size, run.tool.driver.rules.length, 'SARIF rule IDs must be unique');
+  for (const r of run.tool.driver.rules) {
+    assert.ok(r.shortDescription?.text, `Rule ${r.id} missing shortDescription.text`);
+    assert.ok(['error', 'warning', 'note'].includes(r.defaultConfiguration?.level));
+  }
+
+  for (const res of run.results) {
+    const entry = ruleMap.get(res.ruleId);
+    assert.ok(entry, `Result ruleId "${res.ruleId}" must be declared in tool.driver.rules`);
+    assert.equal(res.ruleIndex, entry.index);
+    assert.ok(['error', 'warning', 'note'].includes(res.level));
+    assert.ok(typeof res.message?.text === 'string' && res.message.text.length > 0);
+    assert.match(res.partialFingerprints?.primaryLocationLineHash || '', /^[0-9a-f]{64}$/);
+    assert.ok(Array.isArray(res.locations) && res.locations.length >= 1);
+    const loc = res.locations[0];
+    assert.ok(typeof loc.physicalLocation?.artifactLocation?.uri === 'string' && loc.physicalLocation.artifactLocation.uri.length > 0);
+    assert.ok(Number.isInteger(loc.physicalLocation?.region?.startLine) && loc.physicalLocation.region.startLine >= 1);
+    assert.ok(Array.isArray(loc.logicalLocations) && loc.logicalLocations.length >= 1);
+  }
+}
+
+describe('@spatial-check/core SARIF 2.1.0 Reporter (--sarif)', () => {
+  it('conforms to SARIF 2.1.0, declares all 8 audit + 7 diff rules, and produces deterministic SHA-256 fingerprints', () => {
+    const snap = {
+      viewportId: 'mobile-390',
+      viewportWidthPx: 390,
+      viewportHeightPx: 844,
+      nodes: [
+        { id: '#a', parentId: '#row', tag: 'div', rect: { x: 10, y: 10, w: 100, h: 40 }, isLeaf: true },
+        { id: '#b', parentId: '#row', tag: 'div', rect: { x: 80, y: 15, w: 400, h: 40 }, isLeaf: true },
+      ],
+    };
+    const report1 = audit([snap]);
+    report1.durationMs = 11;
+    const report2 = audit([snap]);
+    report2.durationMs = 999;
+
+    const sarif1 = JSON.parse(formatSarif(report1, { artifactUri: 'http://localhost:3000/checkout' }));
+    const sarif2 = JSON.parse(formatSarif(report2, { artifactUri: 'http://localhost:3000/checkout' }));
+    assertValidSarif210(sarif1, 'spatial-check');
+
+    const ruleIds = new Set(sarif1.runs[0].tool.driver.rules.map((r) => r.id));
+    for (const expected of [
+      'HORIZONTAL_OVERFLOW',
+      'UNINTENDED_OVERLAP',
+      'CONTAINER_CLIP',
+      'POPOVER_CLIP',
+      'GRID_ROW_CRUSH',
+      'PEER_ASYMMETRY',
+      'TARGET_TOO_SMALL',
+      'FORBIDDEN_TEXT',
+      'DIFF:OVERLAP',
+      'DIFF:GAP_COLLAPSE',
+      'DIFF:ALIGNMENT_DRIFT',
+      'DIFF:CONTAINER_CLIP',
+      'DIFF:GRID_ROW_CRUSH',
+      'DIFF:PEER_ASYMMETRY',
+      'DIFF:BREAKPOINT_OVERFLOW',
+    ]) {
+      assert.ok(ruleIds.has(expected), `Missing SARIF rule ${expected}`);
+    }
+
+    assert.ok(sarif1.runs[0].results.length >= 2);
+    const overlapRes = sarif1.runs[0].results.find((r) => r.ruleId === 'UNINTENDED_OVERLAP');
+    assert.ok(overlapRes);
+    assert.equal(overlapRes.properties.viewportId, 'mobile-390');
+    assert.equal(overlapRes.properties.secondaryNodeId, '#b');
+    assert.ok(overlapRes.properties.metrics);
+
+    // Fingerprints are deterministic across runs regardless of durationMs
+    assert.deepEqual(
+      sarif1.runs[0].results.map((r) => r.partialFingerprints.primaryLocationLineHash),
+      sarif2.runs[0].results.map((r) => r.partialFingerprints.primaryLocationLineHash),
+    );
+  });
+
+  it('CLI supports combined --compact --html --junit --sarif across audit, diff & replay without altering stdout or exit codes', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-sarif-cli-'));
+    try {
+      const htmlPath = path.join(tmpDir, 'out.html');
+      const junitPath = path.join(tmpDir, 'out.xml');
+      const sarifPath = path.join(tmpDir, 'out.sarif');
+      const diffSarif = path.join(tmpDir, 'diff.sarif');
+      const replaySarif = path.join(tmpDir, 'replay.sarif');
+      const beforePath = path.join(tmpDir, 'before.json');
+      const afterPath = path.join(tmpDir, 'after.json');
+      const recDir = path.join(tmpDir, 'rec');
+
+      const cleanSnap = [
+        { viewportId: 'mobile-390', viewportWidthPx: 390, viewportHeightPx: 900, nodes: [{ id: '#cta', parentId: null, tag: 'button', rect: { x: 10, y: 10, w: 120, h: 40 }, isLeaf: true }] },
+      ];
+      const brokenSnap = [
+        { viewportId: 'mobile-390', viewportWidthPx: 390, viewportHeightPx: 900, nodes: [{ id: '#cta', parentId: null, tag: 'button', rect: { x: 10, y: 10, w: 460, h: 40 }, isLeaf: true }] },
+      ];
+
+      // Combined flags on audit
+      const auditOut = makeBufferStream();
+      const code = await runCli(
+        [
+          'audit',
+          'http://localhost/page',
+          '--viewports',
+          '390',
+          '--compact',
+          '--html',
+          htmlPath,
+          '--junit',
+          junitPath,
+          '--sarif',
+          sarifPath,
+        ],
+        {
+          stdout: auditOut,
+          stderr: makeBufferStream(),
+          launchBrowser: makeFakeBrowser(() => brokenSnap[0].nodes),
+        },
+      );
+      assert.equal(code, 1);
+      assert.equal(JSON.parse(auditOut.text()).findings[0].k, 'HORIZONTAL_OVERFLOW');
+      assert.ok(fs.existsSync(htmlPath));
+      assert.ok(fs.existsSync(junitPath));
+      const auditSarif = JSON.parse(fs.readFileSync(sarifPath, 'utf8'));
+      assertValidSarif210(auditSarif, 'spatial-check');
+      assert.equal(auditSarif.runs[0].results[0].ruleId, 'HORIZONTAL_OVERFLOW');
+
+      // diff --sarif -> DIFF:BREAKPOINT_OVERFLOW
+      fs.writeFileSync(beforePath, JSON.stringify(cleanSnap));
+      fs.writeFileSync(afterPath, JSON.stringify(brokenSnap));
+      const diffOut = makeBufferStream();
+      assert.equal(
+        await runCli(['diff', beforePath, afterPath, '--compact', '--sarif', diffSarif], {
+          stdout: diffOut,
+          stderr: makeBufferStream(),
+        }),
+        1,
+      );
+      const parsedDiffSarif = JSON.parse(fs.readFileSync(diffSarif, 'utf8'));
+      assertValidSarif210(parsedDiffSarif, 'spatial-check');
+      assert.equal(parsedDiffSarif.runs[0].results[0].ruleId, 'DIFF:BREAKPOINT_OVERFLOW');
+
+      // replay --sarif
+      saveRecording(recDir, {
+        name: 'sarif-rec',
+        steps: [
+          { name: 'clean', snapshots: cleanSnap },
+          { name: 'broken', snapshots: brokenSnap, diffFromPrev: true },
+        ],
+      });
+      assert.equal(
+        await runCli(['replay', recDir, '--compact', '--sarif', replaySarif], {
+          stdout: makeBufferStream(),
+          stderr: makeBufferStream(),
+        }),
+        1,
+      );
+      const parsedRepSarif = JSON.parse(fs.readFileSync(replaySarif, 'utf8'));
+      assertValidSarif210(parsedRepSarif, 'spatial-check');
+      assert.ok(parsedRepSarif.runs[0].results.some((r) => r.ruleId === 'HORIZONTAL_OVERFLOW'));
+      assert.ok(parsedRepSarif.runs[0].results.some((r) => r.ruleId === 'DIFF:BREAKPOINT_OVERFLOW'));
+
+      // Missing arg -> exit 2
+      assert.equal(
+        await runCli(['replay', recDir, '--sarif'], { stdout: makeBufferStream(), stderr: makeBufferStream() }),
         2,
       );
     } finally {

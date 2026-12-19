@@ -611,6 +611,7 @@ export function parseStateflow(source, options = {}) {
   const ir = {
     irVersion: 1,
     app: 'Untitled',
+    ...(options.sourceFile ? { sourceFile: options.sourceFile } : {}),
     baseUrl: null,
     viewports: [1280, 390],
     always: {
@@ -706,6 +707,7 @@ export function parseStateflow(source, options = {}) {
           const targets = splitTopLevel(seeM[2], ',').map((t) => parseTarget(t, lineNum, original));
           for (const target of targets) {
             st.assertions.push({ kind: 'see', negated, target });
+            st.assertionLines.push(lineNum);
           }
           continue;
         }
@@ -838,8 +840,10 @@ export function parseStateflow(source, options = {}) {
         : [];
       ir.states[name] = {
         name,
+        line: lineNum,
         entry: entrySteps,
         assertions: [],
+        assertionLines: [],
         diffRules: [],
         captureScreenshot: false,
       };
@@ -901,6 +905,7 @@ export function parseStateflow(source, options = {}) {
             variant,
             multiInput: steps.some((st) => st.kind === 'action' && (st.verbs?.length || 0) > 1),
             steps,
+            line: rt.lineNum,
           });
         }
       }
@@ -918,6 +923,7 @@ export function parseStateflowFile(filePath, options = {}) {
   const source = fs.readFileSync(full, 'utf8');
   return parseStateflow(source, {
     ...options,
+    sourceFile: options.sourceFile || filePath,
     baseDir: path.dirname(full),
     _visitedFiles: new Set([full]),
   });

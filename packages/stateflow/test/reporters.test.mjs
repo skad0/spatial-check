@@ -9,6 +9,7 @@ import { saveRecording } from '@spatial-check/core';
 import {
   formatStateflowHtmlReport,
   formatStateflowJunitXml,
+  formatStateflowSarif,
   parseStateflow,
   runStateflow,
   runStateflowCli,
@@ -447,6 +448,196 @@ describe('@spatial-check/stateflow JUnit XML Reporter (--junit)', () => {
 
       assert.equal(
         await runStateflowCli(['replay', recDir, '--junit'], { stdout: makeBuffer(), stderr: makeBuffer() }),
+        2,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('@spatial-check/stateflow SARIF 2.1.0 Reporter (--sarif)', () => {
+  it('maps semantic, geometry & diff failures to exact .ui spec lines with deterministic SHA-256 fingerprints', async () => {
+    const specSource = [
+      'app Checkout @ 390',
+      'base "http://mock"',
+      'state Idle:',
+      '  entry: open "/"',
+      '  see "Order summary"',
+      '  not see "Fatal error"',
+      '  -> click "Open" => Broken',
+      'state Broken:',
+      '  see "Panel"',
+      '  keep: alignment',
+    ].join('\n');
+
+    const ir = parseStateflow(specSource, { sourceFile: 'specs/checkout.ui' });
+    assert.equal(ir.states.Idle.line, 3);
+    assert.deepEqual(ir.states.Idle.assertionLines, [5, 6]);
+    assert.equal(ir.states.Broken.line, 8);
+    assert.deepEqual(ir.states.Broken.assertionLines, [9]);
+
+    let cur = 'Idle';
+    const driver = {
+      capabilities: { platform: 'web', geometryTier: 'tier2-full-layout' },
+      async start() {},
+      async stop() {},
+      async reset() { cur = 'Idle'; },
+      async perform(step) {
+        if (step.target?.text === 'Open') cur = 'Broken';
+      },
+      async observeSemantics() {
+        // Idle: missing "Order summary" AND unexpectedly sees "Fatal error"
+        if (cur === 'Idle') return [{ role: 'heading', name: 'Fatal error', text: 'Fatal error', visible: true }];
+        return [{ role: 'heading', name: 'Panel', text: 'Panel', visible: true }];
+      },
+      async observeGeometry() {
+        const nodes = cur === 'Idle'
+          ? [
+              { id: '#h', parentId: '#box', tag: 'h1', rect: { x: 20, y: 10, w: 120, h: 30 }, isLeaf: true },
+              { id: '#btn', parentId: '#box', tag: 'button', rect: { x: 20, y: 50, w: 120, h: 40 }, isLeaf: true },
+            ]
+          : [
+              { id: '#h', parentId: '#box', tag: 'h1', rect: { x: 20, y: 10, w: 120, h: 30 }, isLeaf: true },
+              { id: '#btn', parentId: '#box', tag: 'button', rect: { x: 35, y: 50, w: 420, h: 40 }, isLeaf: true },
+            ];
+        return [{ viewportId: 'vp-390', viewportWidthPx: 390, viewportHeightPx: 844, nodes }];
+      },
+      async screenshot(p) { return p; },
+    };
+
+    const runResult = await runStateflow(ir, driver, { strategy: 'smart' });
+    assert.equal(runResult.ok, false);
+
+    const sarif1 = JSON.parse(formatStateflowSarif(runResult, { ir, specPath: 'specs/checkout.ui' }));
+    const sarif2 = JSON.parse(formatStateflowSarif(runResult, { ir, specPath: 'specs/checkout.ui' }));
+
+    assert.equal(sarif1.$schema, 'https://json.schemastore.org/sarif-2.1.0.json');
+    assert.equal(sarif1.version, '2.1.0');
+    const driverMeta = sarif1.runs[0].tool.driver;
+    assert.equal(driverMeta.name, 'stateflow');
+    assert.match(driverMeta.version, /^\d+\.\d+\.\d+/);
+
+    const ruleIds = new Set(driverMeta.rules.map((r) => r.id));
+    assert.ok(ruleIds.has('SEMANTIC_MISSING'));
+    assert.ok(ruleIds.has('SEMANTIC_UNEXPECTED'));
+    assert.ok(ruleIds.has('HORIZONTAL_OVERFLOW'));
+    assert.ok(ruleIds.has('DIFF:ALIGNMENT_DRIFT'));
+
+    const results = sarif1.runs[0].results;
+    const semMissing = results.find((r) => r.ruleId === 'SEMANTIC_MISSING');
+    const semUnexpected = results.find((r) => r.ruleId === 'SEMANTIC_UNEXPECTED');
+    const geoOverflow = results.find((r) => r.ruleId === 'HORIZONTAL_OVERFLOW');
+    const diffDrift = results.find((r) => r.ruleId === 'DIFF:ALIGNMENT_DRIFT');
+
+    assert.ok(semMissing);
+    assert.equal(semMissing.locations[0].physicalLocation.artifactLocation.uri, 'specs/checkout.ui');
+    assert.equal(semMissing.locations[0].physicalLocation.region.startLine, 5);
+
+    assert.ok(semUnexpected);
+    assert.equal(semUnexpected.locations[0].physicalLocation.region.startLine, 6);
+
+    assert.ok(geoOverflow);
+    assert.equal(geoOverflow.locations[0].physicalLocation.region.startLine, 8);
+    assert.equal(geoOverflow.properties.viewportId, 'vp-390');
+    assert.ok(geoOverflow.properties.screenshotPath);
+
+    assert.ok(diffDrift);
+    assert.equal(diffDrift.locations[0].physicalLocation.region.startLine, 8);
+
+    // Every result ruleId matches rules[ruleIndex].id and has deterministic SHA-256 fingerprint
+    for (let i = 0; i < results.length; i++) {
+      assert.equal(driverMeta.rules[results[i].ruleIndex].id, results[i].ruleId);
+      assert.match(results[i].partialFingerprints.primaryLocationLineHash, /^[0-9a-f]{64}$/);
+      assert.equal(
+        results[i].partialFingerprints.primaryLocationLineHash,
+        sarif2.runs[0].results[i].partialFingerprints.primaryLocationLineHash,
+      );
+    }
+  });
+
+  it('CLI stateflow run & replay support combined --compact --html --junit --sarif', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-cli-sarif-'));
+    try {
+      const htmlPath = path.join(tmpDir, 'run.html');
+      const junitPath = path.join(tmpDir, 'run.xml');
+      const sarifPath = path.join(tmpDir, 'run.sarif');
+      const replaySarif = path.join(tmpDir, 'replay.sarif');
+      const recDir = path.join(tmpDir, 'rec');
+
+      const makeDriver = () => {
+        let cur = 'Idle';
+        return {
+          capabilities: { platform: 'web', geometryTier: 'tier2-full-layout' },
+          async start() {},
+          async stop() {},
+          async reset() { cur = 'Idle'; },
+          async perform(step) {
+            if (step.target?.text === 'Open broken menu') cur = 'BrokenMenu';
+            else if (step.target?.text === 'Fix menu') cur = 'FixedMenu';
+          },
+          async observeSemantics() {
+            const base = [
+              { role: 'button', name: 'Open broken menu', text: 'Open broken menu', visible: true },
+              { role: 'button', name: 'Fix menu', text: 'Fix menu', visible: true },
+            ];
+            if (cur !== 'Idle') {
+              base.push(
+                { role: 'menu', name: 'Action menu', text: '', visible: true },
+                { role: 'menuitem', name: 'Rename', text: 'Rename', visible: true },
+                { role: 'menuitem', name: 'Archive', text: 'Archive', visible: true },
+                { role: 'menuitem', name: 'Delete', text: 'Delete', visible: true },
+              );
+            }
+            return base;
+          },
+          async observeGeometry() {
+            return [{
+              viewportId: 'vp-390',
+              viewportWidthPx: 390,
+              viewportHeightPx: 900,
+              nodes: cur === 'BrokenMenu'
+                ? [{ id: '#wide-menu', parentId: null, tag: 'div', rect: { x: 0, y: 0, w: 480, h: 40 }, isLeaf: true }]
+                : [{ id: '#ok', parentId: null, tag: 'div', rect: { x: 0, y: 0, w: 200, h: 40 }, isLeaf: true }],
+            }];
+          },
+          async screenshot(p) { return p; },
+        };
+      };
+
+      const out = makeBuffer();
+      const code = await runStateflowCli(
+        ['run', journeySpec, '--compact', '--html', htmlPath, '--junit', junitPath, '--sarif', sarifPath],
+        { stdout: out, stderr: makeBuffer(), createDriver: makeDriver },
+      );
+      assert.equal(code, 1);
+      assert.equal(JSON.parse(out.text()).ok, false);
+      assert.ok(fs.existsSync(htmlPath));
+      assert.ok(fs.existsSync(junitPath));
+      const parsed = JSON.parse(fs.readFileSync(sarifPath, 'utf8'));
+      assert.equal(parsed.version, '2.1.0');
+      assert.ok(parsed.runs[0].results.some((r) => r.ruleId === 'HORIZONTAL_OVERFLOW'));
+      assert.match(parsed.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, /journey\.ui$/);
+
+      saveRecording(recDir, {
+        name: 'sf-sarif-replay',
+        steps: [
+          {
+            name: 's1',
+            snapshots: [{ viewportId: 'vp-390', viewportWidthPx: 390, viewportHeightPx: 900, nodes: [{ id: '#x', parentId: null, tag: 'div', rect: { x: 0, y: 0, w: 500, h: 40 }, isLeaf: true }] }],
+          },
+        ],
+      });
+      assert.equal(
+        await runStateflowCli(['replay', recDir, '--compact', '--sarif', replaySarif], { stdout: makeBuffer(), stderr: makeBuffer() }),
+        1,
+      );
+      const repSarif = JSON.parse(fs.readFileSync(replaySarif, 'utf8'));
+      assert.equal(repSarif.runs[0].tool.driver.name, 'stateflow');
+      assert.equal(repSarif.runs[0].results[0].ruleId, 'HORIZONTAL_OVERFLOW');
+
+      assert.equal(
+        await runStateflowCli(['replay', recDir, '--sarif'], { stdout: makeBuffer(), stderr: makeBuffer() }),
         2,
       );
     } finally {

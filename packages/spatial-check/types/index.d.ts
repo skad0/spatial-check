@@ -220,10 +220,18 @@ export interface JunitReportOptions {
   suiteName?: string;
 }
 
+export interface SarifReportOptions {
+  artifactUri?: string;
+  toolName?: string;
+}
+
+export const SPATIAL_SARIF_RULES: ReadonlyArray<Record<string, unknown>>;
+
 export function formatReport(report: SpatialReport): string;
 export function formatCompactForAgent(report: SpatialReport, maxFindings?: number): string;
 export function formatHtmlReport(report: SpatialReport | ReplayResult | JourneyResult, options?: HtmlReportOptions): string;
 export function formatJunitXml(report: SpatialReport | ReplayResult | JourneyResult, options?: JunitReportOptions): string;
+export function formatSarif(report: SpatialReport | ReplayResult | JourneyResult, options?: SarifReportOptions): string;
 
 export function captureDomSnapshot(options?: ProbeOptions): SpatialSnapshot;
 export function capture(page: unknown, options?: CaptureOptions): Promise<SpatialSnapshot[]>;

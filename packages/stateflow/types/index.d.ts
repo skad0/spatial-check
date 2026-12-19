@@ -46,6 +46,7 @@ export interface AppDriver {
 export interface StateGraphIR {
   irVersion: 1;
   app: string;
+  sourceFile?: string;
   baseUrl: string | null;
   viewports: number[];
   always: {
@@ -58,8 +59,10 @@ export interface StateGraphIR {
   entryStates: string[];
   states: Record<string, {
     name: string;
+    line?: number;
     entry: ActionStep[];
     assertions: Array<{ kind: 'see'; negated: boolean; target: Record<string, unknown> }>;
+    assertionLines?: number[];
     diffRules: DiffFindingKind[];
     captureScreenshot: boolean;
   }>;
@@ -70,6 +73,7 @@ export interface StateGraphIR {
     variant: string;
     multiInput: boolean;
     steps: ActionStep[];
+    line?: number;
   }>;
   flows: Array<{ name: string; states: string[] }>;
   validation?: { valid: boolean; errors: string[]; warnings: string[] };
@@ -115,7 +119,17 @@ export interface StateflowJunitOptions {
   suiteName?: string;
 }
 
+export interface StateflowSarifOptions {
+  ir?: StateGraphIR;
+  specPath?: string;
+  artifactUri?: string;
+  toolName?: string;
+}
+
+export const STATEFLOW_SEMANTIC_SARIF_RULES: ReadonlyArray<Record<string, unknown>>;
+
 export function formatStateflowReport(result: unknown): string;
 export function formatStateflowCompact(result: unknown, maxFailures?: number): string;
 export function formatStateflowHtmlReport(result: unknown, options?: StateflowHtmlReportOptions): string;
 export function formatStateflowJunitXml(result: unknown, options?: StateflowJunitOptions): string;
+export function formatStateflowSarif(result: unknown, options?: StateflowSarifOptions): string;
