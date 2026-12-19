@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Checkout Demo — Multi-State Stateflow Scene</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #111827; background: #f9fafb; padding: 24px; }
+    .shell { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .card { position: relative; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 22px; }
+    button { padding: 10px 16px; min-height: 36px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; cursor: pointer; font-size: 14px; }
+    button.primary { background: #111827; color: #fff; border-color: #111827; }
+    input { padding: 10px 12px; min-height: 36px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; }
+    .promo-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .badge { color: #065f46; background: #d1fae5; padding: 6px 10px; border-radius: 6px; font-size: 13px; display: none; }
+    .badge.visible { display: inline-block; }
+    .details { display: none; padding-top: 12px; border-top: 1px solid #e5e7eb; color: #4b5563; font-size: 14px; }
+    .details.open { display: block; }
+    .menu { display: none; position: absolute; top: 64px; right: 20px; width: 190px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 6px; flex-direction: column; gap: 4px; box-shadow: 0 10px 24px rgba(0,0,0,0.12); z-index: 20; }
+    .menu.open { display: flex; }
+    .menu button { text-align: left; border: none; }
+    .dialog-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.35); align-items: center; justify-content: center; z-index: 40; }
+    .dialog-backdrop.open { display: flex; }
+    .dialog { background: #fff; border-radius: 12px; padding: 20px; width: min(340px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 14px; }
+  </style>
+</head>
+<body>
+  <main class="shell" data-testid="checkout-shell">
+    <section class="card" data-testid="order-card">
+      <div class="row">
+        <h1 data-testid="order-heading">Order summary</h1>
+        <button id="btn-actions" data-testid="actions-btn">Actions</button>
+      </div>
+      <div class="menu" id="actions-menu" role="menu" data-testid="actions-menu">
+        <button role="menuitem" id="item-edit">Edit invoice</button>
+        <button role="menuitem" id="item-dup">Duplicate</button>
+        <button role="menuitem" id="item-del">Delete</button>
+      </div>
+      <div class="row">
+        <button id="btn-details" data-testid="details-btn">Expand details</button>
+        <button class="primary" id="btn-pay" data-testid="pay-btn">Pay now</button>
+      </div>
+      <div class="promo-form">
+        <input id="promo-input" aria-label="Promo code" placeholder="Promo code" />
+        <button id="btn-apply">Apply</button>
+        <span class="badge" id="promo-badge">20% discount applied</span>
+      </div>
+      <div class="details" id="details-panel" data-testid="details-panel">
+        <p>Shipping breakdown: Standard courier ($0.00)</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="dialog-backdrop" id="confirm-backdrop">
+    <div class="dialog" role="dialog" aria-label="Delete invoice?" data-testid="delete-dialog">
+      <h2>Delete invoice?</h2>
+      <p>This action removes the draft invoice from your workspace.</p>
+      <div class="row">
+        <button id="btn-cancel-del">Cancel</button>
+        <button class="primary" id="btn-confirm-del">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const menu = document.getElementById('actions-menu');
+    const details = document.getElementById('details-panel');
+    const detailsBtn = document.getElementById('btn-details');
+    const promoInput = document.getElementById('promo-input');
+    const promoBadge = document.getElementById('promo-badge');
+    const confirmBackdrop = document.getElementById('confirm-backdrop');
+
+    document.getElementById('btn-actions').addEventListener('click', (e) => {
+      e.stopPropagation();
+      menu.classList.toggle('open');
+    });
+    detailsBtn.addEventListener('click', () => {
+      const open = details.classList.toggle('open');
+      detailsBtn.textContent = open ? 'Collapse details' : 'Expand details';
+    });
+    const applyPromo = () => {
+      if (promoInput.value.trim().toUpperCase() === 'SAVE20') {
+        promoBadge.classList.add('visible');
+      }
+    };
+    document.getElementById('btn-apply').addEventListener('click', applyPromo);
+    promoInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyPromo(); });
+    document.getElementById('item-del').addEventListener('click', () => {
+      menu.classList.remove('open');
+      confirmBackdrop.classList.add('open');
+    });
+    document.getElementById('btn-cancel-del').addEventListener('click', () => {
+      confirmBackdrop.classList.remove('open');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        menu.classList.remove('open');
+        confirmBackdrop.classList.remove('open');
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!menu.contains(e.target) && e.target.id !== 'btn-actions') {
+        menu.classList.remove('open');
+      }
+    });
+  </script>
+</body>
+</html>
