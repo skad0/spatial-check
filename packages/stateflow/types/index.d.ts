@@ -1,0 +1,108 @@
+import type { AuditFindingKind, DiffFindingKind, SpatialReport, SpatialSnapshot } from '../../spatial-check/types/index.js';
+
+export interface SemanticNode {
+  role?: string | null;
+  name?: string;
+  label?: string;
+  text?: string;
+  visible?: boolean;
+}
+
+export interface DriverCapabilities {
+  platform: 'web' | 'electron' | 'android' | 'ios' | 'macos' | 'windows';
+  supportsViewportResize: boolean;
+  supportsHover: boolean;
+  supportsTouchTap: boolean;
+  geometryTier: 'tier1-bounds' | 'tier2-full-layout';
+  supportedAuditRules: AuditFindingKind[];
+}
+
+export interface ActionStep {
+  kind: 'action' | 'use' | 'hook';
+  verbs?: string[];
+  verb?: string;
+  target?: Record<string, unknown>;
+  value?: unknown;
+  key?: string;
+  url?: string;
+  direction?: string;
+  durationMs?: number;
+  setup?: string;
+  hook?: string;
+  args?: Record<string, unknown>;
+}
+
+export interface AppDriver {
+  readonly capabilities: DriverCapabilities;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  reset(entryUrlOrDeepLink?: string): Promise<void>;
+  perform(step: ActionStep, hooks?: Record<string, Function>): Promise<void>;
+  observeSemantics(): Promise<SemanticNode[]>;
+  observeGeometry(viewports?: number[]): Promise<SpatialSnapshot[]>;
+  screenshot(outPath: string): Promise<string>;
+}
+
+export interface StateGraphIR {
+  irVersion: 1;
+  app: string;
+  baseUrl: string | null;
+  viewports: number[];
+  always: {
+    layoutRules: AuditFindingKind[];
+    minTargetPx: number | null;
+    forbiddenText: Array<{ pattern?: string; flags?: string; literal?: string }>;
+  };
+  aliases: Record<string, unknown>;
+  setups: Record<string, ActionStep[]>;
+  entryStates: string[];
+  states: Record<string, {
+    name: string;
+    entry: ActionStep[];
+    assertions: Array<{ kind: 'see'; negated: boolean; target: Record<string, unknown> }>;
+    diffRules: DiffFindingKind[];
+    captureScreenshot: boolean;
+  }>;
+  transitions: Array<{
+    id: string;
+    from: string;
+    to: string;
+    variant: string;
+    multiInput: boolean;
+    steps: ActionStep[];
+  }>;
+  flows: Array<{ name: string; states: string[] }>;
+  validation?: { valid: boolean; errors: string[]; warnings: string[] };
+}
+
+export function parseStateflow(source: string, options?: { expandVerbCombos?: boolean; baseDir?: string }): StateGraphIR;
+export function parseStateflowFile(filePath: string, options?: { expandVerbCombos?: boolean }): StateGraphIR;
+export function exportMermaid(ir: StateGraphIR): string;
+export function runStateflow(
+  irOrSource: StateGraphIR | string,
+  driver: AppDriver,
+  options?: {
+    strategy?: 'smart' | 'all-paths' | 'explicit' | 'fuzz';
+    flowName?: string;
+    steps?: number;
+    seed?: number;
+    shrink?: boolean;
+    screenshots?: boolean;
+    screenshotDir?: string;
+    recordDir?: string;
+    hooks?: Record<string, Function>;
+  },
+): Promise<{
+  ok: boolean;
+  app: string;
+  strategy: string;
+  platform: string;
+  geometryTier: string;
+  totalGeometryFindings: number;
+  totalSemanticFailures: number;
+  screenshotsCaptured: number;
+  durationMs: number;
+  runs: Array<{ name: string; ok: boolean; steps: Array<{ state: string; ok: boolean; audit: SpatialReport }> }>;
+}>;
+export function formatStateflowReport(result: unknown): string;
+export function formatStateflowCompact(result: unknown, maxFailures?: number): string;

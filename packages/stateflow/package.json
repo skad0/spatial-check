@@ -7,11 +7,14 @@
   "bin": {
     "stateflow": "./src/cli.mjs"
   },
+  "types": "./types/index.d.ts",
   "exports": {
     ".": "./src/index.mjs",
     "./parser": "./src/parser.mjs",
     "./mermaid": "./src/mermaid.mjs",
-    "./planner": "./src/planner.mjs"
+    "./planner": "./src/planner.mjs",
+    "./driver": "./src/driver.mjs",
+    "./runner": "./src/runner.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
