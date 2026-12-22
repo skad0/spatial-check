@@ -1,6 +1,6 @@
 # Rules
 
-`audit()` looks at one state of the page. `diff()` compares two states and reports only what got worse. A finding is an error, which makes the command exit with `1`, unless you [make it a warning](#severity).
+`audit()` looks at one state of the page. `diff()` compares two states and reports only what got worse. A finding is an error, which makes the command exit with `1`, unless you [make it a warning](#severity) or the rule is one by default.
 
 Sizes are CSS pixels. Thresholds are options with the names shown; the defaults suit most sites.
 
@@ -16,6 +16,7 @@ Sizes are CSS pixels. Thresholds are options with the names shown; the defaults 
 | `PEER_ASYMMETRY` | Similar items in one row differ in height | `peerAsymmetryPx` 8 |
 | `TARGET_TOO_SMALL` | A control is smaller than the minimum on either side | off until you set `minTargetPx` |
 | `TEXT_OCCLUDED` | Text is [hidden behind another element](#text-in-front-and-behind) | `hiddenTextPx` 8, along the line |
+| `BROKEN_WORD` *(warning)* | A word is [split over several lines](#broken-words) | |
 | `FORBIDDEN_TEXT` | Visible text matches a pattern you forbid | off until you set `forbiddenText` |
 
 ### What they ignore on purpose
@@ -35,6 +36,12 @@ Text placed on top of a photo and text hidden behind it have the same boxes. The
 Text on top is accepted when its box lies inside the other one. Two cards that partly overlap are still `UNINTENDED_OVERLAP`, even if all their text can be read.
 
 Not reported: text under see-through boxes, and under dialogs, menus, floats, sticky bars and anything positioned `absolute` or `fixed`. Text inside a shadow root or an iframe is not checked. Native drivers cannot tell which element is in front and report the rule as skipped.
+
+### Broken words
+
+With `overflow-wrap: anywhere` or `word-break: break-word`, a container that is too narrow splits words instead of overflowing. The finding quotes the first split word in the element.
+
+Not reported: breaks after a hyphen, at `&shy;` or at `<wbr>`; text with `hyphens: auto`; Chinese, Japanese, Korean, Thai and other scripts that wrap between characters; and URLs, identifiers, code and anything over 30 letters.
 
 ### Page wrappers
 
@@ -77,7 +84,7 @@ Elements are matched by `data-testid` or `id` ([or the attributes you choose](AP
 
 ## Severity
 
-Errors make a report fail. Warnings are listed in every report but do not. Choose per rule in code:
+Errors make a report fail. Warnings are listed in the reports but do not (JUnit has no warnings, so they are left out there). Rules marked *(warning)* above are warnings unless you choose otherwise. Choose per rule in code:
 
 ```js
 audit(snapshots, { rules: { PEER_ASYMMETRY: 'warning' } });

@@ -46,7 +46,7 @@ A UIAutomator dump has bounding boxes only, so `CONTAINER_CLIP` is skipped. If y
 | `spatial-ignore="true"` | Skip this view |
 | `peer-group` | Compare heights with views that have the same value |
 
-`GRID_ROW_CRUSH` and `TEXT_OCCLUDED` need a browser and are always skipped.
+`GRID_ROW_CRUSH`, `TEXT_OCCLUDED` and `BROKEN_WORD` need a browser and are always skipped.
 
 ## Options
 

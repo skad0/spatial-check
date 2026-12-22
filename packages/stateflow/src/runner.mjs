@@ -381,7 +381,12 @@ export async function runStateflow(irOrSource, driver, options = {}) {
 }
 
 const isWarning = (finding) => finding.severity === 'warning';
-const warningPrefix = (finding) => (isWarning(finding) ? 'warning ' : '');
+
+/** Geometry findings of a step, those of its diff marked as such. */
+const stepFindings = (step) => [
+  ...step.audit.findings.map((f) => ({ ...f, label: f.kind })),
+  ...(step.diff?.findings || []).map((f) => ({ ...f, label: `DIFF:${f.kind}` })),
+];
 
 export function formatStateflowReport(result) {
   const status = result.ok ? 'PASS' : 'FAIL';
@@ -396,18 +401,14 @@ export function formatStateflowReport(result) {
       lines.push(`  skipped (${run.name}): ${run.skippedRules.map((s) => s.rule).join(', ')}`);
     }
     for (const st of run.steps) {
-      if (st.ok) continue;
-      lines.push(`  FAIL [${run.name}] -> ${st.state} (via: ${st.via})`);
+      const findings = stepFindings(st);
+      if (st.ok && findings.length === 0) continue; // a passing step can still have warnings
+      lines.push(`  ${st.ok ? 'WARN' : 'FAIL'} [${run.name}] -> ${st.state} (via: ${st.via})`);
       for (const sf of stepFailures(st)) {
         lines.push(`    - [${sf.kind === 'ACTION_FAILED' ? 'ACTION' : 'SEMANTIC'}] ${sf.message}`);
       }
-      for (const gf of st.audit.findings) {
-        lines.push(`    - [${warningPrefix(gf)}${gf.kind}@${gf.viewportId}] ${gf.message}`);
-      }
-      if (st.diff) {
-        for (const df of st.diff.findings) {
-          lines.push(`    - [${warningPrefix(df)}DIFF:${df.kind}@${df.viewportId}] ${df.message}`);
-        }
+      for (const f of findings) {
+        lines.push(`    - [${isWarning(f) ? 'warning ' : ''}${f.label}@${f.viewportId}] ${f.message}`);
       }
       if (st.screenshotPath) {
         lines.push(`    - screenshot: ${st.screenshotPath}`);
@@ -425,33 +426,27 @@ export function formatStateflowReport(result) {
 }
 
 export function formatStateflowCompact(result, maxFailures = 8) {
-  const dedup = new Map();
+  const failures = new Map();
+  const warnings = new Map();
   let total = 0;
-  const addFailure = (entry) => {
-    total++;
+  const add = (list, entry) => {
     const key = `${entry.state}|${entry.k}|${entry.vp || ''}|${entry.id || ''}|${entry.msg || ''}`;
-    if (!dedup.has(key)) {
-      dedup.set(key, entry);
-    }
+    if (!list.has(key)) list.set(key, entry);
   };
   for (const run of result.runs) {
     for (const st of run.steps) {
-      if (st.ok) continue;
+      const at = { state: st.state, via: st.via };
       for (const sf of stepFailures(st)) {
-        addFailure({ state: st.state, via: st.via, k: sf.kind, ...(run.viewport ? { vp: run.viewport } : {}), msg: sf.message });
+        total++;
+        add(failures, { ...at, k: sf.kind, ...(run.viewport ? { vp: run.viewport } : {}), msg: sf.message });
       }
-      for (const gf of st.audit.findings) {
-        addFailure({ state: st.state, via: st.via, k: gf.kind, ...(isWarning(gf) ? { sev: 'warning' } : {}), vp: gf.viewportId, id: gf.nodeId, m: gf.metrics });
-      }
-      if (st.diff) {
-        for (const df of st.diff.findings) {
-          addFailure({ state: st.state, via: st.via, k: `DIFF:${df.kind}`, ...(isWarning(df) ? { sev: 'warning' } : {}), vp: df.viewportId, id: df.nodeId, m: df.metrics });
-        }
+      for (const f of stepFindings(st)) {
+        if (!isWarning(f)) total++;
+        add(isWarning(f) ? warnings : failures, { ...at, k: f.label, vp: f.viewportId, id: f.nodeId, m: f.metrics });
       }
     }
   }
-  // Errors first, so that warnings never push one out of the shortened list.
-  const uniqueFailures = [...dedup.values()].sort((a, b) => Number('sev' in a) - Number('sev' in b));
+  const uniqueFailures = [...failures.values()];
   const clipped = uniqueFailures.slice(0, maxFailures);
   return JSON.stringify({
     ok: result.ok,
@@ -465,6 +460,7 @@ export function formatStateflowCompact(result, maxFailures = 8) {
     unique: uniqueFailures.length,
     ...(uniqueFailures.length > clipped.length ? { truncated: uniqueFailures.length - clipped.length } : {}),
     failures: clipped,
+    ...(warnings.size > 0 ? { warningCount: warnings.size, warnings: [...warnings.values()].slice(0, maxFailures) } : {}),
     ...(result.shrunkRepro
       ? {
           repro: [

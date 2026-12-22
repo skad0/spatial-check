@@ -262,6 +262,22 @@ fn audit_snapshot(
         }
     }
 
+    if on(FindingKind::BrokenWord) {
+        for node in snapshot.nodes.iter().filter(|n| !limits.ignores(n)) {
+            let Some(broken) = &node.broken_word else {
+                continue;
+            };
+            out.push(finding(
+                FindingKind::BrokenWord,
+                vp,
+                &node.id,
+                None,
+                format!("The word \"{}\" in {} is split over {} lines", broken.word, node.id, broken.lines),
+                json!({ "word": broken.word, "lines": broken.lines, "widthPx": round2(node.rect.w) }),
+            ));
+        }
+    }
+
     if let Some(min) = opts.min_target_px.filter(|&m| m > 0.0)
         && on(FindingKind::TargetTooSmall)
     {

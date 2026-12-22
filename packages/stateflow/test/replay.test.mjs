@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatHtmlReport, formatJunitXml, formatSarif, replayRecording } from '@spatial-check/core';
-import { runStateflow } from '../src/index.mjs';
+import { formatStateflowCompact, formatStateflowHtmlReport, formatStateflowJunitXml, formatStateflowReport, runStateflow } from '../src/index.mjs';
 import { runStateflowCli } from '../src/cli.mjs';
 
 const RUST_BIN = fileURLToPath(new URL('../../../target/release/spatial-check-core', import.meta.url));
@@ -43,7 +43,10 @@ const stacked = (x, gap) => [node('a', { x: 0, y: 0, w: 100, h: 20 }), node('b',
 const spec = (head, body = '  see "Home"\n') => `app T @ 390\n${head}state S (open "/"):\n${body}`;
 const twoStates = (keep) => spec('', '  see "Home"\n  -> click "Next" => N\n') + `state N:\n  see "Home"\n  keep: ${keep}\n`;
 
+const splitWord = [node('h', { x: 0, y: 0, w: 90, h: 80 }, { brokenWord: { word: 'Extraordinary', lines: 3 } })];
+
 const CASES = [
+  ['a warning does not fail', spec(''), [splitWord], true],
   ['clean run', spec(''), [secret], true],
   ['narrowed layout ignores a disabled rule', spec('always: layout: no-overlap\n'), [wide], true],
   ['layout failure', spec(''), [wide], false],
@@ -55,6 +58,19 @@ const CASES = [
   ['keep subset catches its own rule', twoStates('alignment'), [stacked(0, 20), stacked(40, 20)], false],
   ['semantic failure', spec('', '  see "Missing"\n'), [secret], false],
 ];
+
+describe('Warnings in Stateflow', () => {
+  it('are shown for steps that pass, apart from failures', async () => {
+    const result = await runStateflow(spec('', '  see "Home"\n  -> click "Next" => N\n') + 'state N:\n  see "Home"\n', screenDriver(splitWord, wide));
+    const text = formatStateflowReport(result);
+    assert.match(text, /WARN \[smart-1\] -> S .*\n    - \[warning BROKEN_WORD@mobile-390\] The word "Extraordinary"/);
+    assert.match(text, /FAIL \[smart-1\] -> N .*\n    - \[HORIZONTAL_OVERFLOW@/);
+    const compact = JSON.parse(formatStateflowCompact(result));
+    assert.deepEqual([compact.total, compact.failures.map((f) => f.k), compact.warningCount, compact.warnings.map((f) => f.k)], [1, ['HORIZONTAL_OVERFLOW'], 1, ['BROKEN_WORD']]);
+    assert.match(formatStateflowHtmlReport(result), /badge-warn">1 warning\(s\)/);
+    assert.match(formatStateflowJunitXml(result), /tests="2" failures="1"/);
+  });
+});
 
 describe('Stateflow recordings replay to the live verdict', () => {
   for (const [name, source, screens, expected] of CASES) {

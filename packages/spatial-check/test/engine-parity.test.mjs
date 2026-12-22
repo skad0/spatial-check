@@ -54,6 +54,7 @@ function randomSnapshot({ int, pick, chance }) {
       ...(i < 2 && chance(0.4) ? { isPageWrapper: true } : {}),
       ...(chance(0.1) ? { isTransformed: true } : {}),
       ...(chance(0.25) ? { occludedBy: { id: `n${int(count)}`, coveredPx: pick([4, 8, 30]), textPx: 90 } } : {}),
+      ...(chance(0.1) ? { brokenWord: { word: pick(['Extra', 'Größe "x"']), lines: 2 + int(3) } } : {}),
       peerGroup: chance(0.4) ? pick(['g1', 'g2']) : null,
       gridRow: pick([null, 1, 2]),
       gridCol: pick([null, 1, 2]),
@@ -117,7 +118,7 @@ test('JS and WASM engines return identical audit and diff reports on random layo
     ['HORIZONTAL_OVERFLOW', 'OVERLAP', 'PEER_ASYMMETRY', 'GAP_COLLAPSE'],
     { CONTAINER_CLIP: false, POPOVER_CLIP: true, ALIGNMENT_DRIFT: 0 },
     { HORIZONTAL_OVERFLOW: 'warning', UNINTENDED_OVERLAP: 'warning', OVERLAP: 'warning', PEER_ASYMMETRY: 'error' },
-    { TEXT_OCCLUDED: false },
+    { TEXT_OCCLUDED: false, BROKEN_WORD: 'error' },
   ];
   let findings = 0;
   for (let i = 0; i < CASES; i++) {

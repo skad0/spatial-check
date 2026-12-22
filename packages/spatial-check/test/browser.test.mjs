@@ -316,6 +316,45 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     assert.deepEqual(await state(), [700, 0, 'none'], 'leaves the page as it was');
   });
 
+  it('warns about words split over lines, but not where a break is allowed', async () => {
+    const box = (html, style = '') => `<h1 id="t" style="width: 90px; font: 32px sans-serif; overflow-wrap: anywhere; ${style}">${html}</h1>`;
+    const cases = [
+      ['narrow heading', box('Extraordinary craftsmanship'), 'Extraordinary'],
+      ['later word, punctuation, nested element', box('Our <em>(“extraordinary”)</em>'), 'extraordinary'],
+      ['break-all', box('Remarkable', 'overflow-wrap: normal; word-break: break-all'), 'Remarkable'],
+      ['part of a hyphenated word', box('Re-extraordinary'), 'extraordinary'],
+      ['with an apostrophe', box("Photographer's"), "Photographer's"],
+      ['word over inline elements that does break', box('<b>Ex</b>traordinary'), 'traordinary'],
+      ['breaks at spaces', box('One two six ten'), null],
+      ['fits', box('Extraordinary', 'width: 400px'), null],
+      ['overflows instead', box('Extraordinary', 'overflow-wrap: normal'), null],
+      ['hyphen', box('Self-made'), null],
+      ['soft hyphen', box('Extra&shy;ordi&shy;nary'), null],
+      ['soft hyphen, then a real break', box('Extra&shy;ordinarily'), 'ordinarily'],
+      ['visually hidden label', box('<span style="display: block; width: 1px; height: 1px; overflow: hidden">Extraordinary</span>Hi'), null],
+      ['label clipped away', box('<span style="display: block; width: 20px; height: 0; overflow: hidden">Extraordinary</span>Hi'), null],
+      ['wbr', box('Extra<wbr>ordi<wbr>nary'), null],
+      ['word over inline elements', box('<b>Ex</b>tra'), null],
+      ['hyphens: auto', `<div lang="en">${box('Extraordinary', 'hyphens: auto')}</div>`, null],
+      ['Chinese', box('我们设计平静耐用的家具'), null],
+      ['Japanese', box('アクセシビリティ'), null],
+      ['Korean', box('안녕하세요여러분'), null],
+      ['Thai', box('ภาษาไทยไม่มีช่องว่าง'), null],
+      ['URL', box('example.com/extraordinary'), null],
+      ['identifier', box('getElementById user_identifier'), null],
+      ['hash', box('9f86d081884c7d659a2f'), null],
+      ['very long token', box('abcdefghijklmnopqrstuvwxyzabcdefghij'), null],
+      ['code', box('<code>extraordinary</code>'), null],
+      ['drop cap', '<style>#t::first-letter { font-size: 60px; float: left }</style>' + box('Hello', 'width: 300px'), null],
+    ];
+    for (const [name, html, expected] of cases) {
+      await page.setContent(`<style>* { margin: 0 }</style>${html}`);
+      const report = audit(await capture(page, { viewports: [390] }), { rules: ['BROKEN_WORD'] });
+      assert.deepEqual(report.findings.map((f) => [f.metrics.word, f.severity, f.nodeId]), expected ? [[expected, 'warning', '#t']] : [], name);
+      assert.equal(report.ok, true, name);
+    }
+  });
+
   it('looks through a wrapper that clips the whole page', async () => {
     const buy = '<main><button id="buy" style="display: block; width: 140px; height: 44px; margin-left: 330px">Buy now</button></main>';
     const slides = '<div style="display: flex; width: 900px"><p style="width: 450px">One</p><p style="width: 450px">Two</p></div>';

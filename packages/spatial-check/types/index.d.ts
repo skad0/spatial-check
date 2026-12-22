@@ -41,6 +41,8 @@ export interface SpatialNode {
   isTransformed?: boolean;
   /** The element in front of this one's text, and how much of the text it hides. */
   occludedBy?: { id: string; coveredPx: number; textPx: number };
+  /** The first word in this element's text that is split over several lines. */
+  brokenWord?: { word: string; lines: number };
   peerGroup: string | null;
   gridRow: number | null;
   gridCol: number | null;
@@ -67,7 +69,8 @@ export type AuditFindingKind =
   | 'PEER_ASYMMETRY'
   | 'TARGET_TOO_SMALL'
   | 'FORBIDDEN_TEXT'
-  | 'TEXT_OCCLUDED';
+  | 'TEXT_OCCLUDED'
+  | 'BROKEN_WORD';
 
 export type DiffFindingKind =
   | 'OVERLAP'

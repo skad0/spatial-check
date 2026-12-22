@@ -16,10 +16,11 @@ export const TIER2_AUDIT_RULES = Object.freeze([
   'CONTAINER_CLIP',
   'GRID_ROW_CRUSH',
   'TEXT_OCCLUDED',
+  'BROKEN_WORD',
 ]);
 
 /** Rules about CSS or browser rendering, which the native bridges cannot measure. */
-const WEB_ONLY_RULES = ['GRID_ROW_CRUSH', 'TEXT_OCCLUDED'];
+const WEB_ONLY_RULES = ['GRID_ROW_CRUSH', 'TEXT_OCCLUDED', 'BROKEN_WORD'];
 
 export const NATIVE_TIER2_AUDIT_RULES = Object.freeze(TIER2_AUDIT_RULES.filter((rule) => !WEB_ONLY_RULES.includes(rule)));
 

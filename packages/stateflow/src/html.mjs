@@ -405,7 +405,7 @@ export function formatStateflowHtmlReport(result, options = {}) {
       out.push(`<span>#${i + 1} <strong>${escapeHtml(st.state || 'unknown')}</strong></span>`);
       out.push(`<span class="sub">via <code>${escapeHtml(st.via || 'entry')}</code></span>`);
       if (totalStepIssues > 0) {
-        out.push(`<span class="badge badge-fail">${totalStepIssues} issue(s)</span>`);
+        out.push(`<span class="badge ${st.ok ? 'badge-warn' : 'badge-fail'}">${totalStepIssues} ${st.ok ? 'warning' : 'issue'}(s)</span>`);
       }
       if (st.screenshotPath) {
         out.push('<span class="badge-kind">screenshot</span>');

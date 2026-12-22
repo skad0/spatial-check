@@ -142,7 +142,7 @@ state SheetOpen:
     assert.equal(result.stats.coveredTransitions, 2);
     assert.deepEqual(
       result.runs[0].skippedRules.map((s) => s.rule).sort(),
-      ['CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED'],
+      ['BROKEN_WORD', 'CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED'],
     );
     assert.ok(simctlLog.some((a) => a[0] === 'openurl' && a[2] === 'shop://checkout'));
     assert.ok(httpLog.some((h) => h.url.includes('/wda/tap') && h.body.x === 76 && h.body.y === 134));
@@ -151,6 +151,6 @@ state SheetOpen:
   it('declares CONTAINER_CLIP but no web-only rule with the Swift bridge', () => {
     const { capabilities } = createIosDriver({ swiftHookUrl: 'http://127.0.0.1:8101' });
     assert.equal(capabilities.supportedAuditRules.includes('CONTAINER_CLIP'), true);
-    for (const rule of ['GRID_ROW_CRUSH', 'TEXT_OCCLUDED']) assert.equal(capabilities.supportedAuditRules.includes(rule), false, rule);
+    for (const rule of ['BROKEN_WORD', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']) assert.equal(capabilities.supportedAuditRules.includes(rule), false, rule);
   });
 });

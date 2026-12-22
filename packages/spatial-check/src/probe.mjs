@@ -368,6 +368,58 @@ export function captureDomSnapshot(options = {}) {
     return clamps ? 'y' : null;
   };
 
+  const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+  const MAX_WORD_LENGTH = 30;
+  /** An ordinary word or a hyphenated one. URLs, identifiers and hashes are expected to be split. */
+  const isWord = (text) =>
+    /^\p{L}[\p{L}\p{M}\u00AD\u200B'’‐-]*$/u.test(text) && !/\p{Ll}\p{Lu}/u.test(text) && !UNSPACED_SCRIPT.test(text);
+  const breaksInsideWords = (cs) =>
+    ((cs.overflowWrap || 'normal') !== 'normal' || /^break-/.test(cs.wordBreak || '') || cs.lineBreak === 'anywhere') &&
+    cs.hyphens !== 'auto' && !/^(?:vertical|sideways)/.test(cs.writingMode || '');
+
+  /** The first word that is split over several lines where neither a hyphen nor a space allows it. */
+  const findBrokenWord = (el, cs, win, deep, clip) => {
+    for (const ch of el.childNodes || []) {
+      if (ch.nodeType === 1 && (deep || boxless.has(ch)) && !SKIP.has(ch.tagName) && !/^(?:CODE|PRE|KBD|SAMP|SVG)$/i.test(ch.tagName)) {
+        const inner = win.getComputedStyle(ch);
+        if (inner.display === 'none' || inner.visibility === 'hidden' || inner.position === 'absolute' || inner.position === 'fixed') continue;
+        const box = ch.getBoundingClientRect();
+        if (inner.display !== 'contents' && isVisuallyHidden(inner, box)) continue;
+        const found = findBrokenWord(ch, inner, win, deep, inner.display === 'contents' ? clip : clipFor(inner, box, clip));
+        if (found) return found;
+      }
+      if (ch.nodeType !== 3 || !breaksInsideWords(cs)) continue;
+      const range = ch.ownerDocument.createRange();
+      const visibleArea = slotClip(ch, el, win, clip) || UNBOUNDED;
+      const linesOf = (from, to) => {
+        range.setStart(ch, from);
+        range.setEnd(ch, to);
+        let bottom = -Infinity;
+        let lines = 0;
+        for (const r of range.getClientRects()) {
+          if (r.width === 0 || r.top < bottom - 1 || !intersect(r, visibleArea)) continue; // same line, or not visible
+          bottom = r.bottom;
+          lines++;
+        }
+        return lines;
+      };
+      if (linesOf(0, ch.nodeValue.length) < 2) continue;
+      for (const { 0: chunk, index } of ch.nodeValue.matchAll(/[^\s]+/g)) {
+        const [, before, word] = /^([^\p{L}\p{N}]*)(.*?)[^\p{L}\p{N}]*$/u.exec(chunk) || [];
+        if (!word || !isWord(word)) continue;
+        // A break after a hyphen, or at a soft one, is where the author allows it.
+        for (const { 0: part, index: at } of word.matchAll(/[^\u00AD\u200B‐-]+/g)) {
+          const start = index + before.length + at;
+          // Chromium counts the hyphen drawn at a soft hyphen as part of the letter after it.
+          const from = word[at - 1] === '\u00AD' ? start + 1 : start;
+          const lines = part.length > 1 && part.length <= MAX_WORD_LENGTH ? linesOf(from, start + part.length) : 1;
+          if (lines > 1) return { word: part, lines };
+        }
+      }
+    }
+    return null;
+  };
+
   const isSeeThrough = (color) => {
     const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color)?.[1] ?? /\/\s*([\d.]+)\)/.exec(color)?.[1];
     return !color || color === 'transparent' || (alpha !== undefined && parseFloat(alpha) < 0.9);
@@ -628,6 +680,8 @@ export function captureDomSnapshot(options = {}) {
       w: round(ink.right - ink.left),
       h: round(ink.bottom - ink.top),
     };
+    const brokenWord = ink && !/^(?:CODE|PRE|KBD|SAMP|SVG)$/i.test(el.tagName) ? findBrokenWord(el, cs, win, node.isLeaf, inherited.clip) : null;
+    if (brokenWord) node.brokenWord = brokenWord;
     if (isInPage && ink && !matches(el, 'img,video,canvas,svg,iframe')) {
       const lines = textRects(el, win, node.isLeaf, inherited.clip, true);
       if (lines.length > 0) texts.push({ node, el, lines, layer: inherited.layer, anchored: inherited.anchored, hidden: new Map() });

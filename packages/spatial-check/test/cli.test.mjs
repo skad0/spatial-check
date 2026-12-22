@@ -132,6 +132,15 @@ describe('CLI (cli.mjs) & Packaging Cleanliness', () => {
     assert.equal(JSON.parse(out2.text()).ok, false);
   });
 
+  it('exits 0 on a warning unless --fail-on names its rule', async () => {
+    const launchBrowser = makeFakeBrowser({
+      nodesByWidth: () => [{ id: 'title', rect: { x: 0, y: 0, w: 90, h: 80 }, brokenWord: { word: 'Extraordinary', lines: 3 } }],
+    });
+    const run = (...flags) => runCli(['audit', 'http://x', '--viewports', '390', ...flags], { stdout: makeBufferStream(), stderr: makeBufferStream(), launchBrowser });
+    assert.equal(await run(), 0);
+    assert.equal(await run('--fail-on', 'BROKEN_WORD'), 1);
+  });
+
   it('capture, record, diff, and replay CLI subcommands work end-to-end', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-cli-unit-'));
     try {

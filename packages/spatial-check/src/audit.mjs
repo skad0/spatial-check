@@ -24,6 +24,7 @@ export const AUDIT_KINDS = Object.freeze([
   'TARGET_TOO_SMALL',
   'FORBIDDEN_TEXT',
   'TEXT_OCCLUDED',
+  'BROKEN_WORD',
 ]);
 
 const MAX_DEPTH = 64;
@@ -71,7 +72,7 @@ export function isRuleEnabled(kind, rulesOption) {
 }
 
 /** Rules that report a likely problem rather than a certain one. All others are errors by default. */
-const WARNING_BY_DEFAULT = new Set([]);
+const WARNING_BY_DEFAULT = new Set(['BROKEN_WORD']);
 
 /** Severity of a rule's findings: the caller's choice in `rules`, or else the rule's default. */
 export function severityOf(kind, rulesOption) {
@@ -833,6 +834,22 @@ export function audit(snapshots, options = {}) {
             minHeightPx: h.minHeightPx,
             deltaPx: h.deltaPx,
           },
+        });
+      }
+    }
+
+    // 10. BROKEN_WORD
+    if (isRuleEnabled('BROKEN_WORD', opts.rules)) {
+      for (const n of snapshot.nodes || []) {
+        if (!n.brokenWord || isNodeIgnored(n, ignoreSet, checkOpts.ignoreSelectors)) continue;
+        const { word, lines } = n.brokenWord;
+        findings.push({
+          kind: 'BROKEN_WORD',
+          severity: severityOf('BROKEN_WORD', opts.rules),
+          viewportId: vpId,
+          nodeId: n.id,
+          message: `The word "${word}" in ${n.id} is split over ${lines} lines`,
+          metrics: { word, lines, widthPx: roundPx(n.rect?.w ?? 0) },
         });
       }
     }

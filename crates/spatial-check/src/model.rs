@@ -112,6 +112,14 @@ pub struct Occlusion {
     pub text_px: f64,
 }
 
+/// The first word in a node's text that is split over several lines.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokenWord {
+    pub word: String,
+    pub lines: u32,
+}
+
 /// A single visible rendered node captured from a UI runtime.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +185,8 @@ pub struct SpatialNode {
     pub is_transformed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occluded_by: Option<Occlusion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken_word: Option<BrokenWord>,
     #[serde(default)]
     pub peer_group: Option<String>,
     #[serde(default)]
@@ -219,6 +229,7 @@ impl Default for SpatialNode {
             is_page_wrapper: false,
             is_transformed: false,
             occluded_by: None,
+            broken_word: None,
             peer_group: None,
             grid_row: None,
             grid_col: None,
@@ -305,6 +316,7 @@ pub enum FindingKind {
     TargetTooSmall,
     ForbiddenText,
     TextOccluded,
+    BrokenWord,
 }
 
 impl FindingKind {
@@ -323,12 +335,17 @@ impl FindingKind {
             Self::TargetTooSmall => "TARGET_TOO_SMALL",
             Self::ForbiddenText => "FORBIDDEN_TEXT",
             Self::TextOccluded => "TEXT_OCCLUDED",
+            Self::BrokenWord => "BROKEN_WORD",
         }
     }
 
     /// Severity unless [`RuleFilter`] sets another.
     pub const fn default_severity(self) -> Severity {
-        Severity::Error
+        match self {
+            // These report a likely problem rather than a certain one.
+            Self::BrokenWord => Severity::Warn,
+            _ => Severity::Error,
+        }
     }
 }
 

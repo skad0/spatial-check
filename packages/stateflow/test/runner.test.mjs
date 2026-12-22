@@ -214,7 +214,7 @@ describe('Stateflow Dual Fast Oracle Runner & Capability-Tiered AppDriver', () =
     assert.equal(result.geometryTier, 'tier1-bounds');
     assert.ok(driver.performedVerbs.some((v) => v.verb === 'tap' && v.target?.text === 'Actions'));
     const skipped = result.runs[0].skippedRules.map((s) => s.rule).sort();
-    assert.deepEqual(skipped, ['CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']);
+    assert.deepEqual(skipped, ['BROKEN_WORD', 'CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']);
   });
 
   it('catches geometry + transition diff failures, captures failure screenshot, and shrinks fuzz reproducer', async () => {
@@ -330,6 +330,6 @@ state FilterSheet:
     assert.equal(runRes.platform, 'ios');
     assert.equal(runRes.geometryTier, 'tier1-bounds');
     assert.ok(actions.some((a) => a.cmd === 'performActions'));
-    assert.deepEqual(runRes.runs[0].skippedRules.map((s) => s.rule).sort(), ['CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']);
+    assert.deepEqual(runRes.runs[0].skippedRules.map((s) => s.rule).sort(), ['BROKEN_WORD', 'CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']);
   });
 });

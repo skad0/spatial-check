@@ -469,6 +469,7 @@ describe('@spatial-check/core SARIF 2.1.0 Reporter (--sarif)', () => {
       'PEER_ASYMMETRY',
       'TARGET_TOO_SMALL',
       'TEXT_OCCLUDED',
+      'BROKEN_WORD',
       'FORBIDDEN_TEXT',
       'DIFF:OVERLAP',
       'DIFF:GAP_COLLAPSE',

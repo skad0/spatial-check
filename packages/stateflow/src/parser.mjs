@@ -30,6 +30,8 @@ const LAYOUT_RULE_MAP = {
   'no grid-crush': 'GRID_ROW_CRUSH',
   'no-hidden-text': 'TEXT_OCCLUDED',
   'no hidden-text': 'TEXT_OCCLUDED',
+  'no-broken-words': 'BROKEN_WORD',
+  'no broken-words': 'BROKEN_WORD',
 };
 
 const ALL_LAYOUT_RULES = [
@@ -40,6 +42,7 @@ const ALL_LAYOUT_RULES = [
   'PEER_ASYMMETRY',
   'GRID_ROW_CRUSH',
   'TEXT_OCCLUDED',
+  'BROKEN_WORD',
 ];
 
 const DIFF_RULE_MAP = {

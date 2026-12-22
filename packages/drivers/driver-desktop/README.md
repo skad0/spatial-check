@@ -49,7 +49,7 @@ const { snapshot } = macosAxToSpatial(windowTree, { appName: 'Notes' });
 const report = audit([snapshot], { minTargetPx: 24 });
 ```
 
-Only bounding boxes are available, so `CONTAINER_CLIP`, `GRID_ROW_CRUSH` and `TEXT_OCCLUDED` are skipped. `PEER_ASYMMETRY` compares only elements to which the bridge gives the same `peerGroup`.
+Only bounding boxes are available, so `CONTAINER_CLIP`, `GRID_ROW_CRUSH`, `TEXT_OCCLUDED` and `BROKEN_WORD` are skipped. `PEER_ASYMMETRY` compares only elements to which the bridge gives the same `peerGroup`.
 
 ## Options
 

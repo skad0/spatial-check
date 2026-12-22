@@ -80,6 +80,13 @@ export const SPATIAL_SARIF_RULES = Object.freeze([
     defaultConfiguration: { level: 'error' },
     properties: { tags: ['layout', 'content', 'overlap'] },
   },
+  {
+    id: 'BROKEN_WORD',
+    name: 'BrokenWord',
+    shortDescription: { text: 'A word is split over several lines because its container is too narrow' },
+    defaultConfiguration: { level: 'warning' },
+    properties: { tags: ['layout', 'content', 'responsive'] },
+  },
   // Regression diff() rules
   {
     id: 'DIFF:OVERLAP',
