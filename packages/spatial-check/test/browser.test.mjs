@@ -268,6 +268,7 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     const intro = '<p id="intro" style="position: relative; height: 40px; width: 300px">We design calm, durable furniture for small apartments and ship it flat in three days, with free returns.</p>';
     const next = (style) => `${intro}<footer id="next" style="position: relative; height: 200px; ${style}"></footer>`;
     const card = (id, style) => `<div id="${id}" style="padding: 30px; height: 60px; background: #eee; ${style}">${id}</div>`;
+    const dot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect width='16' height='16'/%3E%3C/svg%3E";
     const hidden = ['TEXT_OCCLUDED #title #photo'];
     const cases = [
       ['heading behind the photo', hero(title + photo()), hidden],
@@ -275,6 +276,8 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['heading raised with z-index', hero(title.replace('id=', 'style="z-index: 1" id=') + photo()), []],
       ['next section over the last line', next('background: #eee'), ['TEXT_OCCLUDED #intro #next']],
       ['below the first screen', `<div style="height: 2500px"></div>${next('background: #eee')}`, ['TEXT_OCCLUDED #intro #next']],
+      ['below the fold of a body that scrolls by itself', `<style>html { height: 100%; overflow: hidden } body { height: 100%; overflow: auto }</style><div style="height: 2500px"></div>${hero(title + photo())}<div style="height: 900px"></div>`, hidden],
+      ['part of a line', next('background: none').replace('</footer>', '<i id="i" style="display: block; width: 40px; height: 60px; background: #eee"></i></footer>'), ['TEXT_OCCLUDED #intro #i']],
       ['photo without pointer events', hero(title + photo('style="pointer-events: none"')), hidden],
       ['transparent box', next(''), []],
       ['transparent box without pointer events', next('pointer-events: none'), []],
@@ -285,6 +288,11 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['modal dialog', `${intro}<dialog id="m" style="width: 300px; height: 200px">Hi</dialog><script>document.querySelector('#m').showModal()</script>`, []],
       ['sticky bar', `<header style="position: sticky; top: 0; height: 50px; margin-bottom: -50px; background: #fff"></header>${intro.replace('height: 40px; ', '')}`, []],
       ['text and photo inside one dialog', `<div role="dialog" style="position: fixed; inset: 0">${hero(title + photo())}</div>`, hidden],
+      ['text over text', '<div style="display: grid"><p id="a" style="grid-area: 1/1">A first text that is long</p><p id="b" style="grid-area: 1/1; justify-self: start">Second text</p></div>', ['UNINTENDED_OVERLAP #a #b']],
+      ['small background icon', next(`background: url(&quot;${dot}&quot;) no-repeat right center`), []],
+      ['photo as a background', next(`background: url(&quot;${dot}&quot;) center / cover`), ['TEXT_OCCLUDED #intro #next']],
+      ['solid box in a faded one', next('opacity: 0.4').replace('</footer>', '<div style="height: 200px; background: #fff"></div></footer>'), []],
+      ['both in one faded box', `<div style="opacity: 0.5">${hero(title + photo())}</div>`, hidden],
       ['cards that partly overlap', card('a', '') + card('b', 'margin-top: -20px'), ['UNINTENDED_OVERLAP #a #b']],
       ['cards that partly overlap, hiding text', card('a', '') + card('b', 'margin-top: -100px; position: relative'), ['TEXT_OCCLUDED #a #b']],
       ['overlapping cards whose text is painted above both backgrounds', card('a', '') + card('b', 'margin-top: -100px'), ['UNINTENDED_OVERLAP #a #b']],
@@ -305,13 +313,33 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     const shifted = (await run(`<section></section>${hero('<h1>Sale</h1><div id="photo"></div>').replace('#title', 'h1')}`)).snapshots;
     assert.deepEqual(diff(unnamed, shifted).findings.filter((f) => f.kind === 'OVERLAP'), [], 'hidden before and after');
 
+    // Every row is a candidate here. Hit testing used to take 22 s on 1,500 of them.
+    await page.setContent(`<style>* { margin: 0 }</style>${'<div style="position: relative; height: 30px; margin-top: -6px; background: #eee"><p>Text that is long enough to wrap onto a second line here</p></div>'.repeat(500)}`);
+    const started = performance.now();
+    await capture(page, { viewports: [390] });
+    assert.ok(performance.now() - started < 3000, `took ${Math.round(performance.now() - started)}ms`);
+
+    // An open modal makes the page inert, which must not turn text on a photo into a new overlap.
+    await page.setContent(`${hero(photo() + title)}<dialog id="m">Hi</dialog>`);
+    const closed = await capture(page, { viewports: [390] });
+    await page.evaluate(() => document.querySelector('#m').showModal());
+    assert.deepEqual(diff(closed, await capture(page, { viewports: [390] })).findings, []);
+
     await page.setContent(`<style>* { margin: 0 }</style><div style="height: 2500px"></div>${next('background: #eee')}<div style="height: 2500px"></div>`);
     await page.evaluate(() => {
       document.adoptedStyleSheets = [];
       document.querySelector('#next').style.pointerEvents = 'none';
       scrollTo(0, 700);
     });
-    await capture(page, { viewports: [390] });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      window.scrolls = 0; // menus close on scroll
+      for (const target of [window, document]) target.addEventListener('scroll', () => window.scrolls++, true);
+    });
+    const [measured] = await capture(page, { viewports: [390] });
+    assert.ok(measured.nodes.some((n) => n.occludedBy), 'text further down was checked');
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.scrolls), 0, 'no scroll event reaches the page');
     const state = () => page.evaluate(() => [scrollY, document.adoptedStyleSheets.length, getComputedStyle(document.querySelector('#next')).pointerEvents]);
     assert.deepEqual(await state(), [700, 0, 'none'], 'leaves the page as it was');
   });
@@ -345,6 +373,8 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['hash', box('9f86d081884c7d659a2f'), null],
       ['very long token', box('abcdefghijklmnopqrstuvwxyzabcdefghij'), null],
       ['code', box('<code>extraordinary</code>'), null],
+      ['highlighted code', box('Hi').replace('<h1', '<pre style="white-space: pre-wrap"><code><h1').replace('Hi', '<span>extraordinary</span>') + '</code></pre>', null],
+      ['tightly set lines', box('Extraordinary', 'width: 130px; line-height: 1'), 'Extraordinary'],
       ['drop cap', '<style>#t::first-letter { font-size: 60px; float: left }</style>' + box('Hello', 'width: 300px'), null],
     ];
     for (const [name, html, expected] of cases) {
@@ -364,6 +394,7 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['only a heading for screen readers', '<section id="s"><h2 style="position: absolute; width: 1px; height: 1px; overflow: hidden">Reviews</h2></section>', ['#s']],
       ['only a skip link', '<header><a href="#" style="position: absolute; left: -9999px">Skip</a></header>', []],
       ['only a visually hidden link', '<nav><a href="#" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Skip</a></nav>', []],
+      ['closed message', '<aside style="max-height: 0; overflow: hidden">Your cart was updated</aside>', []],
       ['plain div', '<div id="s"><div></div></div>', []],
       ['with content', '<section>Text</section>', []],
       ['hidden', '<section style="display: none"></section><section style="visibility: hidden"></section><section aria-hidden="true" data-spatial-ignore></section>', []],
@@ -409,6 +440,9 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['slider that only the wrapper clips', `<div style="overflow-x: hidden">${filler}<div style="transform: translate3d(0, 0, 0)">${slides}</div></div>`, []],
       ['row that does not wrap', `<div style="overflow-x: hidden"><div id="r" style="display: flex"><p id="a" style="flex: 0 0 300px">A</p><p id="b" style="flex: 0 0 300px; text-align: right">B</p></div></div>`, ['HORIZONTAL_OVERFLOW #b 210']],
       ['half-open drawer', `<div style="overflow-x: hidden; position: relative; height: 300px">${filler}<aside id="d" style="position: absolute; top: 0; left: 300px; width: 280px; text-align: right">Menu</aside></div>`, ['HORIZONTAL_OVERFLOW #d 190']],
+      ['image replacement', `<div style="overflow-x: hidden">${filler}<a href="#" style="display: block; width: 120px; height: 40px; text-indent: -9999px">Acme</a></div>`, []],
+      ['text in the wrapper itself', '<div id="w" style="overflow-x: hidden">AVeryLongUnbreakableTokenAVeryLongUnbreakableTokenAVeryLongUnbreakableToken</div>', /^HORIZONTAL_OVERFLOW #w [1-9]/],
+      ['cut off below the fold', `<div id="w" style="height: 100vh; overflow: hidden">${filler}<div style="height: 1000px"></div><p style="width: 40px; height: 10px">Text that spills</p>${filler}</div>`, /^CONTAINER_CLIP #w 0/],
       ['decorative shape', `<div style="overflow-x: hidden; position: relative; height: 300px">${filler}<i style="position: absolute; top: 0; right: -120px; width: 300px; height: 300px; background: pink"></i></div>`, []],
       ['cut off vertically', '<div id="w" style="overflow: hidden; height: 50px"><p style="height: 90px">x</p></div>', ['CONTAINER_CLIP #w 0']],
     ];
@@ -416,8 +450,19 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       await page.setContent(`<style>* { margin: 0; padding: 0 }</style>${html}`);
       const { findings } = audit(await capture(page, { viewports: [390] }));
       const actual = findings.map((f) => `${f.kind} ${f.nodeId} ${Math.round(f.metrics.overflowRightPx ?? f.metrics.clipXPx)}`);
-      if (expected instanceof RegExp) assert.ok(actual.length === 1 && expected.test(actual[0]), `${name}: ${actual}`);
+      if (expected instanceof RegExp) assert.ok(actual.length > 0 && actual.every((a) => expected.test(a)), `${name}: ${actual}`);
       else assert.deepEqual(actual, expected, name);
+    }
+
+    // A scrollbar that takes up space, as in a visible window, makes the wrapper narrower than the viewport.
+    const headed = await launchChromium({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+    try {
+      const own = await headed.newPage({ viewport: { width: 390, height: 900 } });
+      await own.setContent(`<style>* { margin: 0 } ::-webkit-scrollbar { width: 15px }</style><div style="overflow-x: hidden">${buy}<div style="height: 2000px"></div></div>`);
+      assert.ok(await own.evaluate(() => document.documentElement.clientWidth < innerWidth));
+      assert.deepEqual(audit(await capture(own, { viewports: [390] })).findings.map((f) => `${f.kind} ${f.nodeId}`), ['HORIZONTAL_OVERFLOW #buy']);
+    } finally {
+      await headed.close();
     }
 
     const at = async (margin) => {

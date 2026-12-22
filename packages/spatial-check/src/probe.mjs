@@ -347,15 +347,20 @@ export function captureDomSnapshot(options = {}) {
       const r = ch.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? [{ el: ch, cs, r }] : [];
     });
+    // Narrower than the viewport when a scrollbar takes up space.
+    const pageWidth = document.documentElement?.clientWidth || vpW;
     for (let flow = flowOf(document.body); flow.length === 1; flow = flowOf(flow[0].el)) {
       const [{ el, cs, r }] = flow;
-      if (r.left > 1 || r.right < vpW - 1) return null;
+      if (r.left > vpW - pageWidth + 1 || r.width < pageWidth - 2) return null;
       if (cs.overflowX === 'hidden' || cs.overflowX === 'clip') return el;
       if (cs.overflowX !== 'visible') return null;
     }
     return null;
   };
   const pageWrapper = root === document.body && root ? findPageWrapper() : null;
+
+  /** The page wrapper still cuts off what is below or above it. */
+  const openSideways = (clip) => clip && { ...clip, left: -Infinity, right: Infinity };
 
   /** Placed or moved by a transform, like the track of a slider. */
   const isTransformed = (cs) =>
@@ -374,7 +379,7 @@ export function captureDomSnapshot(options = {}) {
    * that hides its content on purpose, waits for messages or data, or shows it out of flow.
    */
   const isCollapsedSection = (el, node, win, contents) =>
-    node.rect.h < 1 && !node.ignored && !node.isFloating && matches(el, SECTION) && !el.shadowRoot &&
+    node.rect.h < 1 && !node.ignored && !node.isFloating && matches(el, SECTION) && !el.shadowRoot && !directText(el).trim() &&
     !matches(el, '[aria-live],[aria-busy="true"]') &&
     // A heading for screen readers alone is not content; a skip link is.
     !contents.some((n) => n.isInteractive || (n.rect.w > 2 && n.rect.h > 2)) &&
@@ -410,11 +415,13 @@ export function captureDomSnapshot(options = {}) {
       const linesOf = (from, to) => {
         range.setStart(ch, from);
         range.setEnd(ch, to);
-        let bottom = -Infinity;
+        let line = null;
         let lines = 0;
         for (const r of range.getClientRects()) {
-          if (r.width === 0 || r.top < bottom - 1 || !intersect(r, visibleArea)) continue; // same line, or not visible
-          bottom = r.bottom;
+          if (r.width === 0 || !intersect(r, visibleArea)) continue;
+          // Boxes of tightly set lines overlap, and a drop cap is taller than its line.
+          if (line && Math.min(r.top - line.top, r.bottom - line.bottom) < r.height / 2) continue;
+          line = r;
           lines++;
         }
         return lines;
@@ -440,22 +447,28 @@ export function captureDomSnapshot(options = {}) {
     const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color)?.[1] ?? /\/\s*([\d.]+)\)/.exec(color)?.[1];
     return !color || color === 'transparent' || (alpha !== undefined && parseFloat(alpha) < 0.9);
   };
+  /** Everything in it is blended with what is behind it. */
+  const isFaded = (cs) => parseFloat(cs.opacity) < 0.9 || Boolean(cs.mixBlendMode && cs.mixBlendMode !== 'normal');
   /** True when the box itself hides what is behind it. Shapes and scrims let text show through. */
   const isOpaque = (el, cs) => {
-    if (parseFloat(cs.opacity) < 0.9 || (cs.mixBlendMode && cs.mixBlendMode !== 'normal')) return false;
     if (cs.maskImage && cs.maskImage !== 'none') return false;
     if (el.tagName === 'IMG') return el.complete && el.naturalWidth > 0;
     if (el.tagName === 'VIDEO' || el.tagName === 'IFRAME') return true;
     if (cs.backgroundClip === 'text') return false;
     if (!isSeeThrough(cs.backgroundColor)) return true;
     const image = cs.backgroundImage;
-    return Boolean(image) && image !== 'none' && (/url\(/.test(image) || !/rgba\(|transparent|\/\s*0?\.\d|\/\s*0\)/.test(image));
+    if (!image || image === 'none') return false;
+    // An icon leaves most of its box empty.
+    const isFilled = /cover|100%/.test(cs.backgroundSize || '') || /^repeat(?:$|,| repeat)/.test(cs.backgroundRepeat || '');
+    if (/url\(/.test(image)) return isFilled;
+    return !/rgba\(|transparent|\/\s*0?\.\d|\/\s*0\)/.test(image);
   };
 
   // Text and opaque boxes of the page's own document, for `findHiddenText`.
   const texts = [];
   const covers = [];
-  const SAMPLE_PX = 4;
+  const MIN_SAMPLE_PX = 4;
+  const MAX_SAMPLES = 16; // per stretch of a line
 
   /**
    * Sets `occludedBy` on text that is painted behind another element. Boxes alone cannot tell which of
@@ -464,71 +477,106 @@ export function captureDomSnapshot(options = {}) {
   const findHiddenText = () => {
     if (texts.length === 0 || covers.length === 0 || typeof document.elementsFromPoint !== 'function') return;
     covers.sort((a, b) => a.rect.top - b.rect.top);
-    const samples = [];
+    // A faded cover hides only text that is faded along with it.
+    const canHide = (cover, text) => cover.layer === text.layer && (!cover.faded || cover.faded === text.faded);
+    // Stretches of text that an opaque box may hide, one line at a time.
+    const stretches = [];
     for (const text of texts) {
       for (const line of text.lines) {
-        const xs = new Set();
+        const y = (line.top + line.bottom) / 2;
+        const crossed = [];
         for (const cover of covers) {
-          if (cover.rect.top >= line.bottom) break;
-          if (cover.layer !== text.layer || cover.rect.bottom <= line.top || cover.el === text.el) continue;
+          if (cover.rect.top >= y) break;
+          if (!canHide(cover, text) || cover.rect.bottom <= y || cover.el === text.el) continue;
           if (cover.el.contains(text.el) || text.el.contains(cover.el)) continue;
-          for (let x = line.left + SAMPLE_PX / 2; x < line.right; x += SAMPLE_PX) {
-            if (x > cover.rect.left && x < cover.rect.right) xs.add(x);
-          }
+          const left = Math.max(line.left, cover.rect.left);
+          const right = Math.min(line.right, cover.rect.right);
+          if (right > left) crossed.push({ text, y, left, right });
         }
-        for (const x of xs) samples.push({ text, x, y: (line.top + line.bottom) / 2 });
+        crossed.sort((a, b) => a.left - b.left);
+        let last = null;
+        for (const part of crossed) {
+          if (last && part.left <= last.right) last.right = Math.max(last.right, part.right);
+          else stretches.push((last = part));
+        }
       }
     }
-    if (samples.length === 0) return;
+    if (stretches.length === 0) return;
 
     const coverOf = new Map(covers.map((c) => [c.el, c]));
-    const hiddenBy = ({ text, x, y }) => {
+    const coverAt = (text, x, y) => {
+      const isOwn = (el) => el.contains(text.el) || text.el.contains(el);
+      const coverFrom = (el) => {
+        const cover = coverOf.get(el);
+        return cover && canHide(cover, text) ? cover : null;
+      };
+      const top = document.elementFromPoint(x, y);
+      if (!top || isOwn(top)) return null;
+      if (coverFrom(top)) return coverFrom(top);
+      // Something else is on top. Look for a cover between it and the text.
       let found = null;
       for (const hit of document.elementsFromPoint(x, y)) {
-        if (hit.contains(text.el) || text.el.contains(hit)) return found; // reached the text, or a box around it
-        const cover = coverOf.get(hit);
-        if (!found && cover && cover.layer === text.layer) found = cover;
+        if (isOwn(hit)) return found; // reached the text, or a box around it
+        found = found || coverFrom(hit);
       }
-      return null; // never reached the text: inert, or outside the viewport
+      return null; // never reached the text: it is inert
     };
-    const record = (sample) => {
-      const cover = hiddenBy(sample);
-      if (cover) sample.text.hidden.set(cover, (sample.text.hidden.get(cover) || 0) + SAMPLE_PX);
+    const record = ({ text, left, right }, y) => {
+      const measure = (count) => {
+        const width = (right - left) / count;
+        return Array.from({ length: count }, (_, i) => ({ width, cover: coverAt(text, left + (i + 0.5) * width, y) }));
+      };
+      // Hit testing is slow on large pages, so look closer only where a few points disagree.
+      const finest = Math.max(1, Math.min(MAX_SAMPLES, Math.floor((right - left) / MIN_SAMPLE_PX)));
+      let found = measure(Math.min(3, finest));
+      if (finest > 3 && found.some((f) => f.cover !== found[0].cover)) found = measure(finest);
+      for (const { cover, width } of found) if (cover) text.hidden.set(cover, (text.hidden.get(cover) || 0) + width);
     };
 
-    // Hit testing skips `pointer-events: none` and sees only the viewport. Both are undone before the
-    // page gets to run again.
+    // Hit testing skips `pointer-events: none` and sees only the viewport. A temporary style sheet
+    // lifts both limits: it shifts the page instead of scrolling it, because menus close on scroll.
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync('*, *::before, *::after { pointer-events: auto !important }');
+    sheet.replaceSync('*, *::before, *::after { pointer-events: auto !important } html { transition: none !important }');
+    const shift = sheet.cssRules[1].style;
     const sheets = [...document.adoptedStyleSheets]; // a copy: the property is a live list
-    const scroller = (top) => window.scrollTo({ left: scrollX, top, behavior: 'instant' });
+    const page = document.scrollingElement || document.documentElement;
+    // With `html { overflow: hidden }`, body scrolls by itself and cuts off what a shift would reveal.
+    const rootOverflow = window.getComputedStyle(document.documentElement).overflowY;
+    const bodyScrolls = rootOverflow !== 'visible' && /auto|scroll/.test(window.getComputedStyle(document.body).overflowY);
+    const scroller = bodyScrolls ? document.body : page;
+    const startTop = scroller.scrollTop;
+    const lastTop = scroller.scrollHeight - scroller.clientHeight;
+    const moveTo = (top) => {
+      if (bodyScrolls) scroller.scrollTo({ left: scroller.scrollLeft, top, behavior: 'instant' });
+      else shift.setProperty('translate', `0 ${startTop - top}px`, 'important');
+    };
     try {
       document.adoptedStyleSheets = [...sheets, sheet];
       const inView = (y) => y >= 0 && y < window.innerHeight;
-      const below = [];
-      for (const s of samples) {
-        if (inView(s.y)) record(s);
-        else if (!s.text.anchored) below.push({ ...s, pageY: s.y + scrollY });
+      const outside = [];
+      for (const s of stretches) {
+        if (inView(s.y)) record(s, s.y);
+        else if (!s.text.anchored) outside.push({ ...s, pageY: s.y + startTop });
       }
-      below.sort((a, b) => a.pageY - b.pageY);
-      for (let i = 0; i < below.length; ) {
-        // Leave room for a sticky header, which would be hit first but is not what hides the text.
-        scroller(Math.max(0, below[i].pageY - window.innerHeight / 4));
-        const top = window.scrollY;
+      outside.sort((a, b) => a.pageY - b.pageY);
+      for (let i = 0; i < outside.length; ) {
+        // Not further than the page scrolls, or the browser would adjust the scroll position.
+        const top = Math.max(0, Math.min(lastTop, outside[i].pageY - window.innerHeight / 4));
+        moveTo(top);
         const first = i;
-        for (; i < below.length && inView(below[i].pageY - top); i++) record({ ...below[i], y: below[i].pageY - top });
-        if (i === first) i++; // the page does not scroll that far
+        for (; i < outside.length && inView(outside[i].pageY - top); i++) record(outside[i], outside[i].pageY - top);
+        if (i === first) i++; // the page does not reach that far
       }
     } finally {
       document.adoptedStyleSheets = sheets;
-      if (window.scrollY !== scrollY || window.scrollX !== scrollX) scroller(scrollY);
+      if (bodyScrolls && scroller.scrollTop !== startTop) moveTo(startTop);
     }
 
     for (const { node, lines, hidden } of texts) {
       if (hidden.size === 0) continue;
       const [cover, coveredPx] = [...hidden].sort((a, b) => b[1] - a[1])[0];
       const textPx = round(lines.reduce((sum, l) => sum + l.right - l.left, 0));
-      node.occludedBy = { id: cover.node.id, coveredPx: Math.min(textPx, coveredPx), textPx };
+      node.occludedBy = { id: cover.node.id, coveredPx: Math.min(textPx, round(coveredPx)), textPx };
     }
   };
 
@@ -608,7 +656,7 @@ export function captureDomSnapshot(options = {}) {
       concealed: Boolean(context.concealed) || isVisuallyHidden(cs, r),
       // Contents of a fixed box do not scroll with the page either.
       anchored: Boolean(context.anchored) || cs.position === 'fixed',
-      clip: el === pageWrapper ? context.clip : clipFor(cs, r, context.clip),
+      clip: el === pageWrapper ? openSideways(clipFor(cs, r, context.clip)) : clipFor(cs, r, context.clip),
     };
     const isOffscreen = win === window && box.w > 0 && box.h > 0 && (!isPopover || isDeclaredHidden) && isUnreachable(inherited.anchored, box);
 
@@ -639,8 +687,9 @@ export function captureDomSnapshot(options = {}) {
     // Dialogs, menus, floats and sticky bars cover the page on purpose, so only one layer is compared.
     if (isFloating || isPopover || node.allowsOverlap) inherited.layer = id;
     else inherited.layer = context.layer;
+    inherited.faded = isFaded(cs) ? id : context.faded;
     const isInPage = el.ownerDocument === document && typeof el.getRootNode === 'function' && el.getRootNode() === document;
-    if (isInPage && !node.ignored && r.width > 0 && r.height > 0 && isOpaque(el, cs)) covers.push({ node, el, rect: r, layer: inherited.layer });
+    if (isInPage && !node.ignored && r.width > 0 && r.height > 0 && isOpaque(el, cs)) covers.push({ node, el, rect: r, layer: inherited.layer, faded: inherited.faded });
 
     let emitted = 0;
     const elChildren = el.children ? Array.from(el.children) : [];
@@ -701,11 +750,11 @@ export function captureDomSnapshot(options = {}) {
       w: round(ink.right - ink.left),
       h: round(ink.bottom - ink.top),
     };
-    const brokenWord = ink && !/^(?:CODE|PRE|KBD|SAMP|SVG)$/i.test(el.tagName) ? findBrokenWord(el, cs, win, node.isLeaf, inherited.clip) : null;
+    const brokenWord = ink && !within(el, 'code,pre,kbd,samp,svg') ? findBrokenWord(el, cs, win, node.isLeaf, inherited.clip) : null;
     if (brokenWord) node.brokenWord = brokenWord;
     if (isInPage && ink && !matches(el, 'img,video,canvas,svg,iframe')) {
       const lines = textRects(el, win, node.isLeaf, inherited.clip, true);
-      if (lines.length > 0) texts.push({ node, el, lines, layer: inherited.layer, anchored: inherited.anchored, hidden: new Map() });
+      if (lines.length > 0) texts.push({ node, el, lines, layer: inherited.layer, faded: inherited.faded, anchored: inherited.anchored, hidden: new Map() });
     }
     node.label = (
       (typeof el.getAttribute === 'function' && el.getAttribute('aria-label')) ||

@@ -180,31 +180,36 @@ function hiddenTextLookup(snapshot, hits) {
 }
 
 /**
- * Accepts text placed on top of a picture or panel: one box lies inside the other, it holds text,
- * and none is hidden. Needs a snapshot that says which text is hidden.
+ * Accepts text placed on top of a picture or panel: one box lies inside the other, it holds text that
+ * does not run into text of the other, and none is hidden. Needs a snapshot that says which text is hidden.
  */
 function deliberateStacking(snapshot, opts, floorPx) {
   if (!snapshot.measuresHiddenText) return () => false;
   const isHidden = hiddenTextLookup(snapshot, detectHiddenText(snapshot, opts));
-  let withText = null;
-  const holdsText = (box) => {
-    if (!withText) {
+  let texts = null; // box id -> text painted in it or in what it holds
+  const textsIn = (box) => {
+    if (!texts) {
       const byId = new Map(snapshot.nodes.map((n) => [n.id, n]));
-      withText = new Set();
+      texts = new Map();
       for (const n of snapshot.nodes) {
         if (!n.textSnippet || !n.inkRect) continue;
         let cur = n;
-        for (let depth = 0; cur && depth < MAX_DEPTH && !withText.has(cur.id); depth++) {
-          withText.add(cur.id);
+        for (let depth = 0; cur && depth < MAX_DEPTH; depth++) {
+          if (!texts.has(cur.id)) texts.set(cur.id, []);
+          texts.get(cur.id).push(n.inkRect);
           cur = cur.parentId ? byId.get(cur.parentId) : undefined;
         }
       }
     }
-    return withText.has(box.id);
+    return texts.get(box.id) || [];
   };
+  const collide = (p, q) =>
+    Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > floorPx &&
+    Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > Math.max(floorPx, Math.min(p.h, q.h) * SPILL_MIN_HEIGHT_RATIO);
   return (a, b) => {
-    const isInside = (inner, outer) => contains(outer.rect, inner.rect, floorPx) && holdsText(inner);
-    return (isInside(a, b) || isInside(b, a)) && !isHidden(a, b);
+    const isInside = (inner, outer) => contains(outer.rect, inner.rect, floorPx) && textsIn(inner).length > 0;
+    if (!isInside(a, b) && !isInside(b, a)) return false;
+    return !textsIn(a).some((p) => textsIn(b).some((q) => collide(p, q))) && !isHidden(a, b);
   };
 }
 
@@ -347,8 +352,8 @@ export function detectContentSpills(snapshot, opts = {}) {
 function findCutByPageWrapper(nodes, byId, vpW, tolerancePx, isSkipped) {
   const cut = new Set();
   for (const n of nodes) {
-    const ink = n.inkRect;
-    if (!ink || ink.w <= 0 || ink.h <= 0 || isSkipped(n)) continue;
+    const ink = losableInk(n, vpW, tolerancePx);
+    if (!ink || isSkipped(n)) continue;
     if (ink.x + ink.w - vpW <= tolerancePx && -ink.x <= tolerancePx) continue;
     const chain = [];
     let isParked = false;
@@ -360,8 +365,18 @@ function findCutByPageWrapper(nodes, byId, vpW, tolerancePx, isSkipped) {
       cur = cur.parentId ? byId.get(cur.parentId) : undefined;
     }
     if (cur?.isPageWrapper && !isParked) for (const id of chain) cut.add(id);
+    if (n.isPageWrapper) cut.add(n.id); // its own text
   }
   return cut;
+}
+
+/** Painted content that can be lost. Text moved off-screen from a box that is on it, as in image replacement, is hidden on purpose. */
+function losableInk(n, vpW, tolerancePx) {
+  const ink = n.inkRect;
+  if (!ink || ink.w <= 0 || ink.h <= 0) return null;
+  const isAway = ink.x + ink.w <= 0 || ink.x >= vpW;
+  const boxFits = n.rect && n.rect.x >= -tolerancePx && n.rect.x + n.rect.w <= vpW + tolerancePx;
+  return isAway && boxFits ? null : ink;
 }
 
 export function detectHorizontalOverflows(snapshot, opts = {}) {
@@ -400,7 +415,7 @@ export function detectHorizontalOverflows(snapshot, opts = {}) {
     if (containedByAncestor || (isInPageWrapper && !cut.has(n.id))) continue;
 
     // Nothing scrolls inside the wrapper, so text that sticks out of its element is lost as well.
-    const ink = isInPageWrapper && n.inkRect && n.inkRect.w > 0 && n.inkRect.h > 0 ? n.inkRect : n.rect;
+    const ink = ((isInPageWrapper || (n.isPageWrapper && cut.has(n.id))) && losableInk(n, vpW, tolerancePx)) || n.rect;
     const left = Math.min(n.rect.x, ink.x);
     const right = Math.max(n.rect.x + n.rect.w, ink.x + ink.w);
     const overflowRightPx = right - vpW;

@@ -308,9 +308,9 @@ describe('rule severity', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-severity-'));
     try {
       const rules = { rules: { HORIZONTAL_OVERFLOW: 'warning', BREAKPOINT_OVERFLOW: 'warning' } }; // audit options
-      saveRecording(dir, { rules, steps: [{ name: 'a', snapshots: [fits] }, { name: 'b', snapshots: [wide], diffFromPrev: true }] });
+      saveRecording(dir, { rules, steps: [{ name: 'a', snapshots: [fits] }, { name: 'b', snapshots: [wide], diffFromPrev: true }, { name: 'c', snapshots: [fits] }, { name: 'd', snapshots: [wide], diffFromPrev: true, diffRules: ['BREAKPOINT_OVERFLOW'] }] });
       const result = replayRecording(dir);
-      assert.deepEqual([result.ok, result.totalFindings], [true, 2]);
+      assert.deepEqual([result.ok, result.totalFindings], [true, 4]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

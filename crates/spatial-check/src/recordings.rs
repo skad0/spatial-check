@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::audit::{audit, validate_forbidden_text};
-use crate::diff::diff;
+use crate::diff::{DIFF_KINDS, diff};
 use crate::model::{AuditOptions, DiffOptions, Finding, FindingKind, RuleFilter, Severity, SpatialSnapshot};
 
 const MANIFEST_VERSION: u32 = 1;
@@ -330,7 +330,7 @@ fn diff_options(audit: &AuditOptions, kinds: Option<&Vec<String>>) -> DiffOption
         hidden_text_px: audit.hidden_text_px,
         ignore_ids: audit.ignore_ids.clone(),
         ignore_selectors: audit.ignore_selectors.clone(),
-        rules: kinds.map(|k| RuleFilter::Only(k.clone())).or_else(|| audit.rules.clone()),
+        rules: kinds.map(|k| RuleFilter::select(k, &DIFF_KINDS, audit.rules.as_ref())).or_else(|| audit.rules.clone()),
         ..DiffOptions::default()
     }
 }

@@ -34,9 +34,9 @@ These look like defects but are normal, so they are not reported:
 
 Text placed on top of a photo and text hidden behind it have the same boxes. The probe therefore asks the browser which one is in front, and reports only text that an opaque background, image or video covers. The finding names both elements, and replaces `UNINTENDED_OVERLAP` for the same pair.
 
-Text on top is accepted when its box lies inside the other one. Two cards that partly overlap are still `UNINTENDED_OVERLAP`, even if all their text can be read.
+Text on top is accepted when its box lies inside the other one and it does not run into other text there. Two cards that partly overlap are still `UNINTENDED_OVERLAP`, even if all their text can be read.
 
-Not reported: text under see-through boxes, and under dialogs, menus, floats, sticky bars and anything positioned `absolute` or `fixed`. Text inside a shadow root or an iframe is not checked. Native drivers cannot tell which element is in front and report the rule as skipped.
+Not reported: text under see-through or faded boxes and small background icons, and under dialogs, menus, floats, sticky bars and anything positioned `absolute` or `fixed`. Text inside a shadow root or an iframe is not checked, nor text scrolled out of view in a scrolling box. Native drivers cannot tell which element is in front and report the rule as skipped.
 
 ### Broken words
 

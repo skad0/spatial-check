@@ -20,6 +20,19 @@ use crate::model::{
     SpatialSnapshot, finding, round2, sort_findings, viewport_label,
 };
 
+/// Every kind [`diff`] can report.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const DIFF_KINDS: [FindingKind; 8] = [
+    FindingKind::Overlap,
+    FindingKind::GapCollapse,
+    FindingKind::AlignmentDrift,
+    FindingKind::ContainerClip,
+    FindingKind::GridRowCrush,
+    FindingKind::PeerAsymmetry,
+    FindingKind::BreakpointOverflow,
+    FindingKind::SectionCollapse,
+];
+
 /// Compare before/after viewport snapshots and report ONLY new geometric regressions.
 pub fn diff(
     before: &[SpatialSnapshot],

@@ -792,6 +792,32 @@ fn warnings_are_reported_without_failing_an_audit_or_a_replay() {
 }
 
 #[test]
+fn replayed_diff_kinds_keep_their_severity() {
+    let page = |w: f64| snap("m", 390.0, 800.0, vec![leaf("wide", Some("root"), Rect::new(0.0, 0.0, w, 40.0))]);
+    let rules = r#"{"HORIZONTAL_OVERFLOW":"warning","BREAKPOINT_OVERFLOW":"SEVERITY"}"#;
+    for (severity, passes) in [("warning", true), ("error", false)] {
+        let dir = TempDir::new().expect("tempdir");
+        let options = format!(r#"{{"rules":{}}}"#, rules.replace("SEVERITY", severity));
+        let step = |name: &str, w| RecordedStep { name: name.to_string(), snapshots: vec![page(w)], expected_findings: vec![] };
+        let journey = RecordedJourney {
+            id: "j".to_string(),
+            description: None,
+            audit_options: serde_json::from_str(&options).unwrap(),
+            steps: vec![step("a", 300.0), step("b", 900.0)],
+        };
+        save_recording(dir.path(), &journey).unwrap();
+        let path = dir.path().join("journey.json");
+        let mut manifest: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        manifest["steps"][1]["diffFromPrev"] = true.into();
+        manifest["steps"][1]["diffRules"] = serde_json::json!(["BREAKPOINT_OVERFLOW"]);
+        fs::write(&path, manifest.to_string()).unwrap();
+        let result = replay_recording(dir.path()).unwrap();
+        assert_eq!(result.steps[1].diff_findings.len(), 1);
+        assert_eq!(result.passed, passes, "{severity}");
+    }
+}
+
+#[test]
 fn rule_filters_and_pattern_validation() {
     let wide = leaf("wide", Some("root"), Rect::new(0.0, 0.0, 900.0, 40.0));
     let snapshots = [snap("m", 390.0, 800.0, vec![wide])];

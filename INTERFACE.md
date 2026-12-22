@@ -115,7 +115,7 @@ recording/
 | Field of a step | Meaning |
 |---|---|
 | `rules` | Audit options for this step. Replaces the top-level `rules` |
-| `diffFromPrev`, `diffRules` | Compare with the previous step, checking only these kinds |
+| `diffFromPrev`, `diffRules` | Compare with the previous step, checking only these kinds, with the severities set in `rules` |
 | `expectedFindings` | The step passes if the audit finds exactly these. If the list is empty, warnings are allowed |
 | `failures` | Failures seen live that geometry cannot reproduce. A step that has any fails on replay |
 

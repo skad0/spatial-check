@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { audit, roundPx } from './audit.mjs';
-import { diff } from './diff.mjs';
+import { DIFF_KINDS, diff } from './diff.mjs';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 let tmpSeq = 0;
@@ -93,6 +93,12 @@ function serializeRules(rules) {
     ...rules,
     forbiddenText: list.map((p) => (p instanceof RegExp ? { pattern: p.source, flags: p.flags.replace(/[gy]/g, '') } : p)),
   };
+}
+
+/** Only `kinds`, each with the severity that `rules` gives it. */
+function selectKinds(kinds, rules) {
+  const severityFor = (kind) => (typeof rules?.[kind] === 'string' ? rules[kind] : true);
+  return Object.fromEntries(DIFF_KINDS.map((kind) => [kind, kinds.includes(kind) && severityFor(kind)]));
 }
 
 function findingSignature(f) {
@@ -255,7 +261,7 @@ export function replayRecording(dir, options = {}) {
     // A step's own `rules` replace the manifest's, and `diffRules` select the diff kinds.
     const stepRules = { ...(stepDef.rules || manifestRules), ...(options || {}) };
     const auditReport = audit(snapshots, stepRules);
-    const diffRules = Array.isArray(stepDef.diffRules) ? { ...stepRules, rules: stepDef.diffRules } : stepRules;
+    const diffRules = Array.isArray(stepDef.diffRules) ? { ...stepRules, rules: selectKinds(stepDef.diffRules, stepRules.rules) } : stepRules;
     const diffReport = stepDef.diffFromPrev && prevSnapshots ? diff(prevSnapshots, snapshots, diffRules) : null;
     // Failures seen live that geometry alone cannot re-check (semantic assertions, actions).
     const failures = Array.isArray(stepDef.failures) ? stepDef.failures : [];

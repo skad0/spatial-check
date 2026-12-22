@@ -446,6 +446,19 @@ impl RuleFilter {
         }
     }
 
+    /// Only `names` out of `kinds`, each with its severity in `severities`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn select(names: &[String], kinds: &[FindingKind], severities: Option<&Self>) -> Self {
+        let setting = |kind: FindingKind| {
+            if !names.iter().any(|n| n == kind.as_str()) {
+                return RuleSetting::Enabled(false);
+            }
+            let severity = severities.and_then(|s| s.severity(kind));
+            severity.map_or(RuleSetting::Enabled(true), RuleSetting::Severity)
+        };
+        Self::Toggle(kinds.iter().map(|&k| (k.as_str().to_string(), setting(k))).collect())
+    }
+
     fn severity(&self, kind: FindingKind) -> Option<Severity> {
         match self {
             Self::Toggle(settings) => match settings.get(kind.as_str()) {

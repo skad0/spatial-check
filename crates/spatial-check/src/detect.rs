@@ -156,21 +156,27 @@ pub(crate) fn hides_text(
     })
 }
 
-/// Ids of boxes that hold visible text, in themselves or in what they contain.
-fn boxes_with_text(snapshot: &SpatialSnapshot) -> HashSet<&str> {
+/// Text painted in each box or in what it holds, by box id.
+fn texts_by_box(snapshot: &SpatialSnapshot) -> HashMap<&str, Vec<Rect>> {
     let by_id = index_by_id(snapshot);
-    let mut found = HashSet::new();
+    let mut found: HashMap<&str, Vec<Rect>> = HashMap::new();
     for node in &snapshot.nodes {
-        if node.text_snippet.as_deref().unwrap_or("").is_empty() || node.ink_rect.is_none() {
+        let Some(ink) = node.ink_rect.filter(|_| node.text_snippet.as_deref().is_some_and(|t| !t.is_empty())) else {
             continue;
-        }
+        };
         for n in std::iter::once(node).chain(ancestors(node, &by_id)).take(MAX_ANCESTOR_DEPTH) {
-            if !found.insert(n.id.as_str()) {
-                break;
-            }
+            found.entry(n.id.as_str()).or_default().push(ink);
         }
     }
     found
+}
+
+/// Painted content that can be lost. Text moved off-screen from a box that is on it is hidden on purpose.
+fn losable_ink(node: &SpatialNode, viewport: f64, tol: f64) -> Option<Rect> {
+    let ink = node.ink_rect.filter(|r| r.w > 0.0 && r.h > 0.0)?;
+    let is_away = ink.right() <= 0.0 || ink.x >= viewport;
+    let box_fits = node.rect.x >= -tol && node.rect.right() <= viewport + tol;
+    (!(is_away && box_fits)).then_some(ink)
 }
 
 fn contains(outer: Rect, inner: Rect, tol: f64) -> bool {
@@ -196,18 +202,26 @@ pub(crate) fn sibling_overlaps<'a>(
     });
 
     let floor = limits.overlap_floor_px;
-    // Text placed on top of a picture or panel: one box lies inside the other, it holds text, and
-    // none is hidden. Needs a snapshot that says which text is hidden.
-    let (hidden, with_text) = if snapshot.measures_hidden_text {
-        (hidden_text(snapshot, limits), boxes_with_text(snapshot))
-    } else {
-        (Vec::new(), HashSet::new())
-    };
+    // Text placed on top of a picture or panel: one box lies inside the other, it holds text that does
+    // not run into text of the other, and none is hidden. Needs a snapshot that says what is hidden.
+    let hidden = if snapshot.measures_hidden_text { hidden_text(snapshot, limits) } else { Vec::new() };
+    let texts = std::cell::OnceCell::new();
     let is_deliberate = |a: &SpatialNode, b: &SpatialNode| {
+        if !snapshot.measures_hidden_text || !(contains(a.rect, b.rect, floor) || contains(b.rect, a.rect, floor)) {
+            return false;
+        }
+        let texts = texts.get_or_init(|| texts_by_box(snapshot));
+        let texts_in = |n: &SpatialNode| texts.get(n.id.as_str()).map_or(&[][..], Vec::as_slice);
         let inside = |inner: &SpatialNode, outer: &SpatialNode| {
-            contains(outer.rect, inner.rect, floor) && with_text.contains(inner.id.as_str())
+            contains(outer.rect, inner.rect, floor) && !texts_in(inner).is_empty()
         };
-        (inside(a, b) || inside(b, a)) && !hides_text(snapshot, &hidden, a, b)
+        let collide = |p: &Rect, q: &Rect| {
+            let (x, y) = p.overlap_xy(*q);
+            x > floor && y > floor.max(p.h.min(q.h) * SPILL_MIN_HEIGHT_RATIO)
+        };
+        (inside(a, b) || inside(b, a))
+            && !texts_in(a).iter().any(|p| texts_in(b).iter().any(|q| collide(p, q)))
+            && !hides_text(snapshot, &hidden, a, b)
     };
     let mut hits = Vec::new();
     for mut siblings in group_by(candidates) {
@@ -319,7 +333,7 @@ fn cut_by_page_wrapper<'a>(
     let viewport = snapshot.viewport_width_px;
     let mut cut = HashSet::new();
     for node in &snapshot.nodes {
-        let Some(ink) = node.ink_rect.filter(|r| r.w > 0.0 && r.h > 0.0) else {
+        let Some(ink) = losable_ink(node, viewport, limits.tolerance_px) else {
             continue;
         };
         let is_past = ink.right() - viewport > limits.tolerance_px || -ink.x > limits.tolerance_px;
@@ -340,6 +354,9 @@ fn cut_by_page_wrapper<'a>(
         }
         if is_wrapped && !is_parked {
             cut.extend(chain);
+        }
+        if node.is_page_wrapper {
+            cut.insert(node.id.as_str()); // its own text
         }
     }
     cut
@@ -372,7 +389,8 @@ pub(crate) fn horizontal_overflows<'a>(
             continue;
         }
         // Nothing scrolls inside the wrapper, so text that sticks out of its element is lost as well.
-        let ink = node.ink_rect.filter(|r| is_wrapped && r.w > 0.0 && r.h > 0.0).unwrap_or(node.rect);
+        let counts_ink = is_wrapped || (node.is_page_wrapper && cut.contains(node.id.as_str()));
+        let ink = losable_ink(node, viewport, limits.tolerance_px).filter(|_| counts_ink).unwrap_or(node.rect);
         let node_left = node.rect.x.min(ink.x);
         let node_right = node.rect.right().max(ink.right());
         let right = node_right - viewport;
