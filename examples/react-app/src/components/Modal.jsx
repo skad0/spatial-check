@@ -9,9 +9,11 @@ export default function Modal({ title, onClose, variant = 'modal', children }) {
   const titleId = useId();
 
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog.open) dialog.showModal();
-    return () => dialog.close();
+    const opener = document.activeElement;
+    if (!ref.current.open) ref.current.showModal();
+    // Unmounting removes the dialog. Calling close() here would also fire `onClose` when StrictMode
+    // re-runs this effect, and shut the dialog as soon as it opens.
+    return () => opener?.focus();
   }, []);
 
   return (

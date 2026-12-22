@@ -16,7 +16,7 @@ export const MCP_TOOLS = [
   {
     name: 'spatial_audit',
     description:
-      'Audit a live URL across one or more viewports using geometry checks (~15ms, compact JSON findings). Detects horizontal overflow, sibling overlaps, container/popover clips, grid row crush, peer asymmetry, and optional target-size/forbidden-text rules.',
+      'Audit a live URL across one or more viewports by measuring its layout, and return compact JSON findings. Detects horizontal overflow, sibling overlaps, container/popover clips, grid row crush, peer asymmetry, and optional target-size/forbidden-text rules.',
     inputSchema: {
       type: 'object',
       properties: {

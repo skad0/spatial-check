@@ -1,18 +1,8 @@
-# `spatial-check` Canonical Interface Contract
+# Data formats
 
-This document defines the exact, language-neutral data shapes and behavioral guarantees shared between the Rust crate (`crates/spatial-check`) and the zero-dependency JavaScript/TypeScript package (`packages/spatial-check`).
+The JSON shared by the probe, both engines, the drivers and recordings. To check something other than a web page, produce a snapshot like this one.
 
-## Deep-Module Seams
-
-1. **Seam 1 — `SpatialSnapshot` (Runtime → Engine):** Any UI runtime (DOM/Playwright/CDP, Electron/Tauri WebView, recorded JSON, or native rect tree) produces `SpatialSnapshot[]` — one per viewport width.
-2. **Seam 2 — Pure Engine (3 functions, zero side effects):**
-   - `audit(snapshots, options?) -> AuditReport` (single-state layout lint, no baseline required)
-   - `diff(before, after, options?) -> DiffReport` (before/after regression detection with Intentional vs. Coincidental Alignment Filter)
-   - `record(dir, bundle)` / `replay(dir)` (SHA-256 content-addressed state & journey recordings for offline CI)
-
----
-
-## 1. `SpatialSnapshot` & `SpatialNode`
+## Snapshot
 
 ```json
 {
@@ -67,35 +57,11 @@ This document defines the exact, language-neutral data shapes and behavioral gua
 
 ---
 
-## 2. Finding Kinds
+## Findings
 
-### A. Single-State `audit(snapshots, options?)`
-| Kind | Meaning | Default Enabled |
-|---|---|---|
-| `HORIZONTAL_OVERFLOW` | Visible node right edge exceeds `viewportWidthPx + tolerancePx` (or `x < -tolerancePx`) | Yes |
-| `UNINTENDED_OVERLAP` | Two non-floating sibling leaf nodes intersect by `> overlapFloorPx` on both axes | Yes |
-| `CONTAINER_CLIP` | Node with `overflow: hidden/clip` has `scrollWidth > clientWidth + clipTolPx` or `scrollHeight > clientHeight + clipTolPx`, or a direct child extends outside its clipped bounds | Yes |
-| `POPOVER_CLIP` | Open popover (`isPopover: true`, e.g. `role="menu"\|"listbox"\|"dialog"\|"tooltip"`) clipped by viewport bounds or an `overflow: hidden/clip` ancestor | Yes |
-| `GRID_ROW_CRUSH` | Grid item height exceeds its fixed pixel row track (`gridRowTrackPx`) by `> noiseFloorPx` | Yes |
-| `PEER_ASYMMETRY` | Items sharing `peerGroup` in the same horizontal band diverge in height by `> peerAsymmetryPx` | Yes |
-| `TARGET_TOO_SMALL` | Visible interactive control (`button`/`a`/`input`) smaller than `minTargetPx` (default `24 px`) | Opt-in (`minTargetPx`) |
-| `FORBIDDEN_TEXT` | Visible `textSnippet` matches a caller-supplied forbidden regex (e.g. raw IDs or `{{token}}` leaks) | Opt-in (`forbiddenText`) |
+[docs/RULES.md](docs/RULES.md) lists the kinds and their thresholds. `audit()` reports all it finds; `diff()` pairs snapshots by `viewportId`, or else by the closest width, and reports what is new or at least `noiseFloorPx` worse. Findings from `diff()` use the ids in `after`.
 
-### B. Regression `diff(before, after, options?)`
-Elements are matched by identity: test ids and DOM ids first, then siblings by kind and text, so adding or removing a sibling does not shift the comparison. Findings use the ids of `after`.
-
-Compares matched viewports (`viewportId` or closest `viewportWidthPx`) with the **Intentional vs. Coincidental Alignment Filter** (same `parentId`, proximity `<= 96 px`, perpendicular overlap `>= 25%`, noise floor `3 px`):
-- `OVERLAP` — NEW sibling overlap not present in `before`
-- `GAP_COLLAPSE` — intentional gap (`>= 8 px` before) crushed below `minGapPx` (or by `>= 50%`)
-- `ALIGNMENT_DRIFT` — siblings aligned within `2 px` in `before` (within `64 px` distance, same `parentId`) drifted by `> 3 px` in `after`. Siblings sharing a grid row or column are compared at any distance
-- `CONTAINER_CLIP` — NEW overflow/clip introduced in `after`
-- `GRID_ROW_CRUSH` — NEW grid track crush in `after`
-- `PEER_ASYMMETRY` — NEW height divergence across `peerGroup` siblings
-- `BREAKPOINT_OVERFLOW` — NEW horizontal overflow at a non-base (or any) viewport in `after`
-
----
-
-## 3. Return Shape
+## Report
 
 ```ts
 interface SpatialReport {
@@ -106,28 +72,46 @@ interface SpatialReport {
   findings: Finding[];
 }
 ```
-Every `Finding` includes `{ kind, severity, viewportId, nodeId, secondaryNodeId?, message, metrics }`, keeping reports compact (~300–500 tokens for AI agents) and deterministic across Rust & JS. Both engines return identical reports, including `message` and `metrics`; `packages/spatial-check/test/engine-parity.test.mjs` checks this on random layouts. JS is the reference engine.
+Every `Finding` is `{ kind, severity, viewportId, nodeId, secondaryNodeId?, message, metrics }`. Both engines return identical reports, including `message` and `metrics`; `packages/spatial-check/test/engine-parity.test.mjs` checks this on random layouts. JS is the reference engine.
 
 The Rust/WASM engine rejects `forbiddenText` patterns that use lookaround or backreferences, because the `regex` crate cannot run them.
 
 ---
 
-## 4. Canonical Defaults & Unified Recording Format (v1)
+## Recording
 
-### Shared Default Thresholds
-- `tolerancePx` / `overflowTolPx`: `2`
-- `overlapFloorPx`: `2`
-- `clipTolPx`: `2`
-- `noiseFloorPx`: `3`
-- `peerAsymmetryPx`: `8`
-- `minGapPx` (`diff`): `2`
-- `gapMinBeforePx` / `minGapBeforePx`: `8`
-- `proximityMaxPx` / `maxGapProximityPx`: `96`
-- `alignMaxDistPx` / `alignMaxDistancePx`: `64`
+```text
+recording/
+├── journey.json          the manifest
+└── blobs/<sha256>.json   one snapshot each, named by its hash
+```
 
-### Unified Recording Layout (`saveRecording` / `replayRecording`)
-- `blobs/<sha256>.json` — content-addressed UTF-8 JSON for each `SpatialSnapshot` (written atomically via temp-file + `fsync` + `rename` with symlink guards).
-- `journey.json` — manifest with `{ schemaVersion: 1, name, createdAt?, description?, rules?, steps: [{ name, snapshotHashes, diffFromPrev?, expectedFindings?, rules?, diffRules?, failures? }] }`. Both JS and Rust also accept legacy aliases (`version`, `id`, `auditOptions`, `snapshotBlobs`, and extensionless `blobs/<sha256>`) on read.
-  - `rules` on a step replaces the manifest's `rules`; `diffRules` lists the `diff()` kinds checked against the previous step.
-  - `failures: [{ kind, message }]` holds failures seen live that snapshots cannot reproduce (semantic assertions, actions). A step with any `failures` fails on replay.
-  - A regex in `forbiddenText` is stored as `{ pattern, flags }`.
+```json
+{
+  "schemaVersion": 1,
+  "name": "Checkout",
+  "createdAt": "2026-12-22T10:00:00.000Z",
+  "rules": {},
+  "steps": [
+    {
+      "name": "smart-1@390:Cart",
+      "snapshotHashes": ["9f2c…"],
+      "rules": { "minTargetPx": 24, "forbiddenText": [{ "pattern": "undefined", "flags": "i" }] },
+      "diffFromPrev": true,
+      "diffRules": ["ALIGNMENT_DRIFT"],
+      "failures": [{ "kind": "SEMANTIC_MISSING", "message": "see \"Pay\" failed: …" }]
+    }
+  ]
+}
+```
+
+| Field of a step | Meaning |
+|---|---|
+| `rules` | Audit options for this step. Replaces the top-level `rules` |
+| `diffFromPrev`, `diffRules` | Compare with the previous step, checking only these kinds |
+| `expectedFindings` | The step passes if the audit finds exactly these |
+| `failures` | Failures seen live that geometry cannot reproduce. A step that has any fails on replay |
+
+Replay checks each blob against its hash and refuses symlinks and paths outside the directory. Files are written to a temporary name and renamed, so an interrupted recording leaves no partial blobs.
+
+Older recordings also replay: `version`, `id`, `auditOptions` and `snapshotBlobs` are accepted for the current names, and blobs may lack the `.json` extension.

@@ -6,13 +6,8 @@ This workflow is optimized purely for **autonomous AI agents** using **GitHub Mi
 
 ## 1. GitHub Primitives
 
-### Milestones (Ordered Delivery Phases)
-| Milestone | Focus |
-|---|---|
-| **M0: Harden spatial-check Oracle** | Fix geometry blind spots, unify recording format, remove hardcoded paths, enforce real Rust↔JS conformance. |
-| **M1: Stateflow DSL, Planner & Web Driver MVP** | `.ui` parser, JSON `StateGraph` IR + Mermaid export, `smart`/`all-paths`/`explicit`/`fuzz` planners, capability-tiered `AppDriver`, Playwright/CDP Web driver, dual oracle, CLI & MCP. |
-| **M2: Mobile Bridges (Android & iOS)** | Android UIAutomator2 adapter + optional Compose hook; iOS WDA/XCTest adapter + optional Swift `UIWindow` hook. |
-| **M3: Desktop Bridges & Rust/WASM Core** | macOS AX / Windows UIA drivers + optional WASM compilation of `crates/spatial-check`. |
+### Milestones
+Milestones are ordered phases. Work on the lowest open one first. See the [current list](https://github.com/skad0/spatial-check/milestones).
 
 ### Labels (Minimal, Machine-Parseable)
 - **Execution state (mutually exclusive):**

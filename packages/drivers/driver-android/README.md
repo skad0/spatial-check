@@ -1,69 +1,64 @@
-# `@spatial-check/driver-android`
+# @spatial-check/driver-android
 
-**Android ADB / UIAutomator2 driver + pure XML-to-`SpatialSnapshot` mapper for [`@spatial-check/stateflow`](https://www.npmjs.com/package/@spatial-check/stateflow) and [`@spatial-check/core`](https://www.npmjs.com/package/@spatial-check/core).**
+Runs [Stateflow](https://www.npmjs.com/package/@spatial-check/stateflow) specs on Android through `adb`, and converts UIAutomator dumps for layout checks.
 
-Converts Android UIAutomator XML bounds (`[x1,y1][x2,y2]` in physical pixels) into logical **`dp`** coordinates using the device density (`wm density` / `wm size`) so layout rules work identically across phone screens.
+> **Experimental.** Tested with recorded UI dumps, not on devices in CI. Please report what you find.
 
-## Capability Tier & Rules Checked
-
-- **Default (`tier1-bounds`, zero app code changes):**
-  Checks `HORIZONTAL_OVERFLOW`, `UNINTENDED_OVERLAP`, `POPOVER_CLIP`, `PEER_ASYMMETRY`, `TARGET_TOO_SMALL`, `FORBIDDEN_TEXT`, and transition `diff()` regressions. Tier-2-only rules (`CONTAINER_CLIP`, `GRID_ROW_CRUSH`) are reported explicitly as `skipped` instead of false-passing.
-- **Optional Tier-2 (`tier2HookUrl`):**
-  Upgrades to `tier2-full-layout` and adds `CONTAINER_CLIP`, using enriched layout XML from an in-app debug endpoint (Compose / Android View). The driver fetches the URL itself; pass `fetchHook` to override how. `GRID_ROW_CRUSH` applies to CSS Grid only and is always `skipped`.
-
-## Use With Stateflow OR Standalone With `@spatial-check/core`
-
-### 1. Run `.ui` Stateflow Specs on an Emulator / Device
 ```sh
 npm install -D @spatial-check/stateflow @spatial-check/driver-android
 ```
 
-Requires `adb` on `PATH` with an attached device (`adb devices`).
+Needs `adb` on your `PATH` and a connected device or emulator.
+
+## Run a spec
 
 ```js
-import { parseStateflowFile, runStateflow } from '@spatial-check/stateflow';
+import { formatStateflowReport, parseStateflowFile, runStateflow } from '@spatial-check/stateflow';
 import { createAndroidDriver } from '@spatial-check/driver-android';
 
-const ir = parseStateflowFile('tests/ui/mobile-shop.ui');
-const driver = createAndroidDriver({
-  packageName: 'com.example.shop',
-  serial: 'emulator-5554', // optional (defaults to the single connected adb device)
-});
-
-const result = await runStateflow(ir, driver, { strategy: 'smart' });
-if (!result.ok) process.exit(1);
+const driver = createAndroidDriver({ packageName: 'com.example.shop' });
+const result = await runStateflow(parseStateflowFile('shop.ui'), driver);
+console.log(formatStateflowReport(result));
 ```
 
-### 2. Standalone XML Audit (No `.ui` Spec or Stateflow Needed)
-Already dumping UIAutomator XML from Appium, Espresso, or `adb exec-out uiautomator dump /dev/tty`? Map it straight into `@spatial-check/core`:
+Set `base` in the spec to your deep-link scheme, such as `base "shop://"`.
 
-```sh
-npm install -D @spatial-check/core @spatial-check/driver-android
-```
+## Check a dump you already have
 
 ```js
 import { audit } from '@spatial-check/core';
-import { androidXmlToSpatial } from '@spatial-check/driver-android/xml-mapper';
+import { androidXmlToSpatial } from '@spatial-check/driver-android';
 
-const { snapshot } = androidXmlToSpatial(xmlString, {
-  density: 3,            // 480dpi -> 3.0 (physical px / density = dp)
-  screenWidthPx: 1080,
-  screenHeightPx: 2400,
-  packageName: 'com.example.shop',
-});
-
-const report = audit([snapshot], { minTargetPx: 44 }); // 44dp touch targets
+const { snapshot } = androidXmlToSpatial(xml, { density: 3, screenWidthPx: 1080, screenHeightPx: 2400 });
+const report = audit([snapshot], { minTargetPx: 48 });
 ```
 
-## Options (`createAndroidDriver(options)`)
+Sizes are converted to dp.
 
-| Option | Default | Description |
+## What is checked
+
+A UIAutomator dump has bounding boxes only, so `CONTAINER_CLIP` is skipped. If your debug build can serve a richer dump over HTTP, pass its address as `tier2HookUrl` to enable it. Add these attributes to the usual nodes:
+
+| Attribute | Meaning |
+|---|---|
+| `clips-children="true"` | The view cuts off its content |
+| `scroll-width-dp`, `scroll-height-dp` | Size of the content |
+| `spatial-ignore="true"` | Skip this view |
+| `peer-group` | Compare heights with views that have the same value |
+
+`GRID_ROW_CRUSH` applies to CSS Grid and is always skipped.
+
+## Options
+
+| `createAndroidDriver` option | Default | |
 |---|---|---|
-| `packageName` | `'com.example.app'` | Android application ID launched/reset via `adb shell monkey` / `am force-stop` |
-| `serial` | `null` | Optional `adb -s <serial>` target when multiple devices are attached |
-| `density` / `screenWidthPx` / `screenHeightPx` | auto-detected via `wm` | Override device density scale & screen size |
-| `tier2HookUrl` | `null` | Optional in-app debug hook upgrading driver capabilities to `tier2-full-layout` |
-| `fetchHook` | HTTP GET | Optional `async (url) => xml` replacing the default request to `tier2HookUrl` |
-| `execAdb` | `adb` CLI | Custom async command runner for unit tests or remote ADB bridges |
+| `packageName` | | Application ID to launch and reset |
+| `serial` | the only device | Which device to use, from `adb devices` |
+| `density`, `screenWidthPx`, `screenHeightPx` | read from the device | |
+| `tier2HookUrl` | | Address of the richer dump |
+| `fetchHook` | HTTP GET | `async (url) => xml`, to fetch it another way |
+| `execAdb` | runs `adb` | `async (args) => output`, for a remote device or tests |
 
-Docs: [github.com/skad0/spatial-check](https://github.com/skad0/spatial-check#readme).
+`parseUiAutomatorXml` and `parseAndroidBounds` are exported for reading dumps yourself.
+
+[MIT](https://github.com/skad0/spatial-check/blob/main/LICENSE)

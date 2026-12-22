@@ -1,0 +1,73 @@
+# Rules
+
+`audit()` looks at one state of the page. `diff()` compares two states and reports only what got worse. Every finding is an error and makes the command exit with `1`.
+
+Sizes are CSS pixels. Thresholds are options with the names shown; the defaults suit most sites.
+
+## Audit rules
+
+| Rule | Reports | Threshold |
+|---|---|---|
+| `HORIZONTAL_OVERFLOW` | An element extends past the left or right edge of the viewport | `tolerancePx` 2 |
+| `UNINTENDED_OVERLAP` | Two siblings cover each other | `overlapFloorPx` 2, on both axes |
+| `CONTAINER_CLIP` | `overflow: hidden` or `clip` cuts off content | `clipTolPx` 2 |
+| `POPOVER_CLIP` | An open menu, dialog, listbox or tooltip is cut off by the viewport or an ancestor | `clipTolPx` 2 |
+| `GRID_ROW_CRUSH` | A grid item is taller than its fixed-height row | `noiseFloorPx` 3 |
+| `PEER_ASYMMETRY` | Similar items in one row differ in height | `peerAsymmetryPx` 8 |
+| `TARGET_TOO_SMALL` | A control is smaller than the minimum on either side | off until you set `minTargetPx` |
+| `FORBIDDEN_TEXT` | Visible text matches a pattern you forbid | off until you set `forbiddenText` |
+
+### What they ignore on purpose
+
+These look like defects but are normal, so they are not reported:
+
+- **Overflow:** content inside a scrolling or clipping ancestor; skip links and closed drawers that sit entirely off-screen.
+- **Overlap:** absolutely positioned, fixed and sticky elements; floats; inline text that wraps over several lines.
+- **Clipping:** `text-overflow: ellipsis`, line clamping, `clip-path`, and visually hidden (`sr-only`) content.
+- **Grid rows:** `auto`, `fr` and `minmax()` rows, which grow with their content. Items placed on named lines are not checked.
+- **Peers:** items with different widths, such as a thumbnail beside its text.
+
+### Which elements are peers
+
+In a flex row or a grid, children with the same tag, first class and width (within 2%) form a group. To group elements yourself, whatever their width, give them the same attribute value:
+
+```html
+<div data-spatial-peer-group="plans">…</div>
+<div data-spatial-peer-group="plans">…</div>
+```
+
+### Which elements are popovers
+
+Elements with the role `menu`, `listbox`, `dialog`, `alertdialog` or `tooltip`, an open `<dialog>`, an open element with the `popover` attribute, and anything marked `data-spatial-popover`.
+
+## Diff rules
+
+| Rule | Reports | Threshold |
+|---|---|---|
+| `GAP_COLLAPSE` | The space between two siblings halved, or nearly vanished | was at least `gapMinBeforePx` 8 and at most `proximityMaxPx` 96; now below `minGapPx` 2 or down by `gapCollapseRatio` 0.5 |
+| `ALIGNMENT_DRIFT` | Siblings that shared an edge no longer do | shared within `alignBeforeTolPx` 2; now apart by more than `noiseFloorPx` 3 |
+| `OVERLAP` | A new overlap between siblings | as `UNINTENDED_OVERLAP` |
+| `BREAKPOINT_OVERFLOW` | New or worse horizontal overflow | as `HORIZONTAL_OVERFLOW` |
+| `CONTAINER_CLIP`, `GRID_ROW_CRUSH`, `PEER_ASYMMETRY` | New or worse than before | as the audit rule |
+
+Alignment is compared only between siblings within `alignMaxDistPx` (64), or that share a grid row or column. Two unrelated elements that happen to line up do not count.
+
+Elements are matched by `data-testid` or `id` first, then by kind and text. Adding or removing a list item does not shift the comparison.
+
+## Silencing a finding
+
+From narrowest to broadest:
+
+1. Mark an element and its contents in the HTML: `<div data-spatial-ignore>`.
+2. Pass a selector: `--ignore ".ad-banner"`, or `ignoreSelectors` in code.
+3. Turn a rule off:
+
+   ```js
+   audit(snapshots, { rules: { PEER_ASYMMETRY: false } });     // everything except this
+   audit(snapshots, { rules: ['HORIZONTAL_OVERFLOW'] });       // only this
+   ```
+
+   In a `.ui` spec, list the rules you want: `layout: no-overflow, no-overlap`.
+4. On the command line, `--fail-on HORIZONTAL_OVERFLOW,POPOVER_CLIP` still reports everything but fails only for those.
+
+If a common pattern is reported by mistake, please [open an issue](https://github.com/skad0/spatial-check/issues) with a small HTML example.

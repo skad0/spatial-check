@@ -250,20 +250,4 @@ flow bad_flow:
     const overridden = parseStateflow(wrap('  see "x"\n', 'import "c.ui"\nalways: layout: no-clip\n'), { resolveImport });
     assert.deepEqual(overridden.always.layoutRules, ['CONTAINER_CLIP']);
   });
-
-  it('parses every .ui spec shown in the docs', () => {
-    const root = new URL('../../../', import.meta.url);
-    let checked = 0;
-    for (const doc of ['README.md', 'packages/stateflow/README.md', 'docs/SPEC_LANGUAGE.md']) {
-      const text = fs.readFileSync(new URL(doc, root), 'utf8');
-      for (const [, block] of text.matchAll(/```text\n([\s\S]*?)```/g)) {
-        if (!block.startsWith('app ')) continue;
-        const ir = parseStateflow(block);
-        assert.equal(ir.validation.valid, true, `${doc}: ${ir.validation.errors.join()}`);
-        assert.equal(ir.always.layoutRules.length, 6, doc);
-        checked++;
-      }
-    }
-    assert.ok(checked >= 3, `expected at least 3 documented specs, found ${checked}`);
-  });
 });

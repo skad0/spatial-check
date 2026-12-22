@@ -1,14 +1,14 @@
-# Decision Registry (`D-001` – `D-008`)
+# Decisions
 
-Living index of architectural, DSL, and contract decisions. Follow the **Decision-Change Propagation Protocol** in [WORKFLOW.md](../../WORKFLOW.md) whenever any decision changes. Query live impacted issues dynamically with `node scripts/agent-queue.mjs --decision D-xxx`.
+Choices that shape the code, with the reason for each. To change one, follow the [propagation steps](../../WORKFLOW.md#4-decision-change-propagation-protocol-updating-delivery-on-the-go). `node scripts/agent-queue.mjs --decision D-005` lists the open issues it affects.
 
-| ID | Status | Decision Summary | Spec |
+| ID | Status | Decision | Why |
 |---|---|---|---|
-| **D-001** | `active` | Platform-agnostic core + capability-tiered `AppDriver` (`tier1-bounds` vs `tier2-full-layout`); Web/Electron, Android, iOS, Desktop. | [DESIGN_SPEC.md §3](../../DESIGN_SPEC.md#3-capability-tiered-appdriver-contract) |
-| **D-002** | `active` | Dual audience (engineers + AI coding agents): PR-readable specs, deterministic IR, token-compact reports. | [SPEC_LANGUAGE.md](../SPEC_LANGUAGE.md) |
-| **D-003** | `active` | Custom **Stateflow `.ui` DSL** compiling to canonical JSON `StateGraphIR` + Mermaid `stateDiagram-v2`. | [SPEC_LANGUAGE.md](../SPEC_LANGUAGE.md) |
-| **D-004** | `active` | Planners: `smart` (default, minimal resets), `all-paths`, `explicit`, and seeded `fuzz` + `shrinkTrace`. | [DESIGN_SPEC.md §2](../../DESIGN_SPEC.md#2-core-design-decisions-d-001d-008) |
-| **D-005** | `amended` | **Before:** each flow ran once at desktop width and only geometry was re-captured per viewport. **After:** the whole plan runs once per viewport; assertions retry; failed actions are steps. Evidence: resizing mid-flow closed menus and broke later steps, mobile-only controls were untestable, and mobile failures got a 1280px screenshot (#30, #31, #32). Dual fast oracle (geometry + ARIA semantics + transition `diff()`); screenshots only on failure or explicit opt-in. | [DESIGN_SPEC.md §2](../../DESIGN_SPEC.md#2-core-design-decisions-d-001d-008) |
-| **D-006** | `active` | Semantic verbs + one-line multi-trigger/alias combos (`click\|tap`, `press Escape \| click outside`, `alias`, `then`) + companion `hooks` (`do fn()`). | [SPEC_LANGUAGE.md](../SPEC_LANGUAGE.md) |
-| **D-007** | `active` | Layered monorepo (`@spatial-check/core` + `@spatial-check/stateflow` + `@spatial-check/driver-*`) with shared JSON IR & Rust→WASM core. | [DESIGN_SPEC.md §1](../../DESIGN_SPEC.md#1-layered-architecture) |
-| **D-008** | `amended` | **Before:** JS and Rust kept separate algorithms compared by finding signature on a few fixtures. **After:** the JS engine is the reference; Rust ports it detector by detector and a random differential test requires identical reports. Evidence: 88% of random audits and 58% of diffs disagreed (#25). Also: hardened geometry oracle (non-leaf overlap, scrollable grid, Shadow DOM/iframes, worsening `diff`, unified v1 recordings & Rust↔JS parity). | [INTERFACE.md](../../INTERFACE.md) |
+| **D-001** | active | Drivers declare what they can measure (`tier1-bounds` or `tier2-full-layout`). Rules beyond that are reported as skipped | A check that could not run must not look like one that passed |
+| **D-002** | active | Specs and reports serve people and coding agents alike: readable text in, compact JSON out | Both review the same change |
+| **D-003** | active | A small language of our own, `.ui`, compiled to a JSON graph and Mermaid | States and transitions read more clearly than test code, and tools can plan from them |
+| **D-004** | active | Four planners: `smart` (default), `all-paths`, `explicit`, `fuzz` | Full coverage with few restarts by default; others for smoke tests and exploration |
+| **D-005** | amended | The whole plan runs once per viewport. Assertions retry, failed actions are results, and screenshots are taken on failure | It used to run once at desktop width and resize for measuring. That closed menus, left phone-only controls untested and photographed the wrong size (#30, #31, #32) |
+| **D-006** | active | Verbs describe intent (`click\|tap`), one line can hold several triggers, and hooks cover the rest | One spec works across platforms |
+| **D-007** | active | One repository with separate packages for the engine, Stateflow and each driver | Each is useful alone |
+| **D-008** | amended | The JavaScript engine is the reference. Rust must return identical reports, checked on random layouts | They used to be compared on a few fixtures and disagreed on 88% of random audits (#25) |

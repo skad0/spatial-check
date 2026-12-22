@@ -31,7 +31,7 @@ const BOOLEAN_FLAGS = new Set(['json', 'compact', 'help']);
 
 const PAGE_FLAGS = { viewports: 'widths', height: 'number', 'wait-for': 'text', ignore: 'list' };
 const REPORT_FLAGS = { json: 'bool', compact: 'bool', html: 'file', junit: 'file', sarif: 'file' };
-const COMMAND_FLAGS = {
+export const COMMAND_FLAGS = {
   audit: { ...PAGE_FLAGS, 'min-target': 'number', forbidden: 'list', 'fail-on': { listOf: AUDIT_KINDS }, ...REPORT_FLAGS },
   capture: { out: 'file', ...PAGE_FLAGS },
   record: { out: 'file', name: 'text', ...PAGE_FLAGS, json: 'bool' },

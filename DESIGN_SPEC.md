@@ -1,54 +1,59 @@
-# Stateflow & `spatial-check` Architecture
+# Architecture
 
-> **Status:** Implemented (`M0`–`M3` complete — all packages, drivers, WASM core, CLI & MCP shipped and tested).  
-> For `.ui` syntax see [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md). For geometry schemas & recording format see [INTERFACE.md](INTERFACE.md).
-
----
-
-## 1. Layered Architecture
+How the pieces fit together and why. For contributors; users should start with the [README](README.md).
 
 ```mermaid
-flowchart TD
-  DSL[".ui Stateflow Spec + optional hooks.mjs"] --> Parser["Parser &amp; Validator<br/>packages/stateflow/src/parser.mjs"]
-  Parser --> IR["Canonical JSON StateGraphIR<br/>+ Mermaid Export"]
-  IR --> Planners["Planners (planner.mjs)<br/>smart | all-paths | explicit | fuzz + shrink"]
-  Planners --> Drivers["Capability-Tiered AppDrivers<br/>Web/Electron · Android · iOS · Desktop"]
-  Drivers --> Oracle["Dual Fast Oracle (runner.mjs)<br/>spatial-check (JS/WASM) + ARIA Semantics + diff()"]
-  Oracle --> Out["Compact Agent/CLI/MCP Reports<br/>+ Failure Screenshots + SHA-256 Recordings"]
+flowchart LR
+  Spec[".ui spec"] --> Parser --> Planner --> Runner
+  Runner <--> Driver["Driver<br/>web · android · ios · desktop"]
+  Driver --> Snapshots
+  Page["Playwright page or URL"] --> Probe["DOM probe"] --> Snapshots
+  Snapshots --> Engine["Engine<br/>audit() · diff()"] --> Reports
+  Runner --> Reports
 ```
 
----
+Everything meets at the **snapshot**: a list of elements with their boxes and a few layout properties, defined in [INTERFACE.md](INTERFACE.md). Whatever produces one can use the engine, and the engine knows nothing about browsers.
 
-## 2. Core Design Decisions (`D-001`–`D-008`)
-
-- **Platform-agnostic core + capability tiers (`D-001`):** Drivers declare `tier1-bounds` (bounds/hierarchy/semantics available everywhere) or `tier2-full-layout` (adds `overflow: hidden` scroll clipping & CSS Grid tracks). Unsupported Tier-2 rules report `skipped` explicitly instead of false-passing. `GRID_ROW_CRUSH` needs CSS Grid tracks, so native Tier-2 drivers skip it.
-- **Dual human + AI agent ergonomics (`D-002`, `D-003`, `D-006`):** `.ui` specs stay PR-readable while compiling deterministically to JSON `StateGraphIR`, supporting one-line multi-trigger & alias combos (`click|tap`, `press Escape | click outside`, `alias confirm = click | tap | press Enter`) and companion `hooks` (`do fn()`).
-- **Graph planners (`D-004`):** `smart` (default) achieves 100% reachable state & transition-variant coverage while following live return edges to minimize app resets; `all-paths` enumerates cycle-free paths; `explicit` runs named `flow` blocks; `fuzz` runs seeded Mulberry32 walks with prefix-binary-search + cycle-elimination shrinking (`shrinkTrace`).
-- **Dual fast oracle (`D-005`):** Drivers with `setViewport` run the whole plan once per viewport. Coverage counts what every viewport reached. Every reached state runs geometry invariants (`spatial-check`) + semantic visibility assertions (`see` / `not see`) + optional transition `diff()`. Screenshots are captured **only on failure**, `capture screenshot`, or `--screenshots`.
-- **Unified JS / Rust / WASM engine (`D-007`, `D-008`):** `crates/spatial-check` compiles both natively (`spatial-check-core`) and to zero-dependency `wasm32-unknown-unknown` (`spatial_check.wasm`), loaded transparently via `packages/spatial-check/src/wasm.mjs` with pure-JS fallback. JS is the reference engine: Rust ports each detector (`detect.rs`) and `engine-parity.test.mjs` requires identical reports on random layouts.
-
----
-
-## 3. Capability-Tiered `AppDriver` Contract
-
-Every driver implements:
-- `capabilities`: `{ platform, supportsViewportResize, supportsHover, supportsTouchTap, geometryTier, supportedAuditRules }`
-- Lifecycle & execution: `start()`, `stop()`, `reset(entryUrl?)`, `perform(step, hooks?)`
-- Optional: `setViewport(width)`. Drivers without it observe each state at all widths through `observeGeometry(viewports)`
-- Observation: `observeSemantics() -> SemanticNode[]`, `observeGeometry(viewports?) -> SpatialSnapshot[]`, `screenshot(outPath)`
-
-| Driver Package | Transport & Mapping | Tier |
+| Part | Where | Does |
 |---|---|---|
-| `@spatial-check/driver-web` (`packages/drivers/driver-web`) | Playwright + CDP `Emulation.setDeviceMetricsOverride`, Shadow-DOM/iframe DOM probe, `connectOverCDP` for Electron/Tauri | `tier2-full-layout` |
-| `@spatial-check/driver-android` (`packages/drivers/driver-android`) | ADB + UIAutomator2 XML (`bounds` → logical dp) + optional Compose/View `tier2HookUrl` | `tier1-bounds` *(Tier 2 with hook)* |
-| `@spatial-check/driver-ios` (`packages/drivers/driver-ios`) | WebDriverAgent HTTP (`XCUIElementSnapshot` in logical pt) + `simctl` + `#if DEBUG` `StateflowDebugBridge.swift` | `tier1-bounds` *(Tier 2 with Swift bridge)* |
-| `@spatial-check/driver-desktop` (`packages/drivers/driver-desktop`) | macOS `AXUIElement` & Windows UIA window-relative JSON bridge mappers | `tier1-bounds` |
+| Probe | `packages/spatial-check/src/probe.mjs` | Runs in the page and measures it. Decides what is visible and marks deliberate clipping and overlap |
+| Engine | `audit.mjs`, `diff.mjs`, `match.mjs` | Pure functions from snapshots to findings |
+| Rust engine | `crates/spatial-check` | The same, compiled natively and to WASM |
+| Parser | `packages/stateflow/src/parser.mjs` | `.ui` text to a JSON graph, with validation |
+| Planner | `planner.mjs` | Graph to runs |
+| Runner | `runner.mjs` | Drives the app through each run and checks every state |
+| Drivers | `packages/drivers/*` | Perform actions and observe one platform |
+| Reporters | `html.mjs`, `junit.mjs`, `sarif.mjs`, `format.mjs` | Results to files |
 
----
+## Decisions behind it
 
-## 4. Verification Surfaces
+The [decision registry](docs/decisions/DECISIONS.md) has the full list.
 
-- **Rust Core:** `cargo test` (`crates/spatial-check/tests/spatial_check_tests.rs`)
-- **JS / WASM / Parity:** `packages/spatial-check/test/{unit,probe,cli,parity,wasm,browser}.test.mjs`
-- **Stateflow Core & Live Chromium E2E:** `packages/stateflow/test/{parser,planner,runner,cli-mcp,e2e.browser}.test.mjs`
-- **Platform Drivers:** `packages/drivers/driver-{web,android,ios,desktop}/test/*.test.mjs`
+**Measure, don't compare pictures.** A rule can say what is wrong and by how many pixels, needs no baseline, and gives the same answer on every machine.
+
+**JavaScript is the reference engine (`D-008`).** Rust ports it function by function. `engine-parity.test.mjs` runs both on random layouts and requires identical reports, so any change to a rule lands in both. The JS engine is used by default because snapshots start out as JS objects.
+
+**A driver says what it can see (`D-001`).** `tier2-full-layout` drivers know about clipping and scrolling. `tier1-bounds` drivers know only boxes. A rule a driver cannot evaluate is reported as skipped, never as passed.
+
+**One pass per viewport (`D-005`).** The whole plan runs at one width before the next. Resizing halfway through closes menus and leaves phone-only controls untested.
+
+**Failures are results (`D-005`).** A button that cannot be clicked is a failed step with a screenshot, not an exception. The `smart` planner then routes around it to test the rest. Coverage counts only what was reached at every width.
+
+**Prefer silence to noise.** A check that cries wolf gets turned off. Patterns that are usually intended, such as ellipsis or sticky headers, are not reported, and each exemption is tested next to the real defect it resembles.
+
+## The planner
+
+`smart` walks the graph greedily: take an untested transition from the current state if there is one, otherwise go to the nearest state that has one. It restarts only when no untested transition can be reached.
+
+`fuzz` walks at random from a seed. When a walk fails, it is shortened by binary search for the shortest failing prefix, then by removing loops that are not needed to reproduce the failure.
+
+## Tests
+
+| Command | Covers |
+|---|---|
+| `npm test` | Engine, parser, planner, runner with fake drivers, reporters, engine parity, native mappers from fixtures, documentation |
+| `npm run test:e2e` | Probe, semantics and runner in Chromium |
+| `npm --workspace examples/react-app test` | The published workflow, end to end |
+| `cargo test` | Rust engine and recordings |
+
+The native drivers are tested with recorded trees only. No device or simulator runs in CI.

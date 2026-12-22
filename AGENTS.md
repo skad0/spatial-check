@@ -3,9 +3,9 @@
 This repository is operated as an **autonomous agentic engineering workspace**. No human-scrum ceremony is needed. Keep moving continuously across unblocked work.
 
 ## Source of Truth
-1. [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) — Concise `.ui` Stateflow DSL syntax, verbs, multi-trigger aliases, rules & CLI/MCP reference.
+1. [docs/SPEC_LANGUAGE.md](docs/SPEC_LANGUAGE.md) — Concise `.ui` language. Behaviour users rely on is also described in [docs/RULES.md](docs/RULES.md), [docs/CLI.md](docs/CLI.md) and [docs/API.md](docs/API.md); `scripts/docs.test.mjs` checks them against the code, so update them in the same commit.
 2. [DESIGN_SPEC.md](DESIGN_SPEC.md) — Layered architecture and capability-tiered `AppDriver` contract.
-3. [INTERFACE.md](INTERFACE.md) — Canonical `SpatialSnapshot`, `Finding`, shared thresholds, and unified v1 recording format.
+3. [INTERFACE.md](INTERFACE.md) — `SpatialSnapshot`, `Finding` and the v1 recording format.
 4. [docs/decisions/DECISIONS.md](docs/decisions/DECISIONS.md) — Active architectural/DSL decisions (`D-001`..`D-xxx`) and issue mappings.
 5. [WORKFLOW.md](WORKFLOW.md) — Autonomous GitHub Issues/Milestones execution loop and **Decision-Change Propagation Protocol**.
 

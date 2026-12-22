@@ -30,7 +30,7 @@ const BOOL_FLAGS = new Set(['json', 'compact', 'help', 'mermaid', 'ir', 'plan', 
 const STRATEGIES = ['smart', 'all-paths', 'explicit', 'fuzz'];
 const PLAN_FLAGS = { strategy: { oneOf: STRATEGIES }, flow: 'text', fuzz: 'number', seed: 'integer', 'expand-aliases': 'bool' };
 const REPORT_FLAGS = { json: 'bool', compact: 'bool', html: 'file', junit: 'file', sarif: 'file' };
-const COMMAND_FLAGS = {
+export const COMMAND_FLAGS = {
   run: {
     ...PLAN_FLAGS,
     'base-url': 'text',
