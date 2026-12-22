@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### Added
+- **oracle:** warn about sections that collapse to zero height (fb50c6d)
+- **oracle:** warn about words split over several lines (500e746)
+- **oracle:** report text hidden behind another element (e895de0)
+- **oracle:** name the element that a page wrapper cuts off (20935bc)
+- **probe:** let callers choose which attributes name an element (2a0987f)
+- **playwright:** run a function at each viewport before capture() measures (4bd3e35)
+- **oracle:** let callers choose the severity of each rule (58da71c)
+
 ### Changed
 - `audit` finds more, so pages that passed before may get new findings. `TEXT_OCCLUDED` (text hidden behind another element) is an error. `BROKEN_WORD` and `SECTION_COLLAPSE` are warnings, which do not fail a check. All three are part of `layout: strict`.
 - Content cut off by a wrapper around the whole page is `HORIZONTAL_OVERFLOW` on the element itself. It used to be `CONTAINER_CLIP` on the wrapper, so check any `--fail-on`, `rules` or `expectedFindings` that name that rule.
@@ -21,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **iOS debug bridge:** it answers only on the machine it runs on. It used to serve the screen's content to the network, so replace the copy in your app.
 - **Android driver:** a failed UI dump is a failed step instead of an empty screen that passes.
 - `base "shop://"` opens `shop://cart` instead of `shop:/cart`.
+- **stateflow,drivers:** correct false passes and broken actions in specs and native drivers (c06957e)
+- **oracle:** correct false passes, false alarms and slow captures in the new rules (0388311)
 
 ## [0.4.0] - 2026-12-22
 
@@ -130,7 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLIs (`spatial-check`, `stateflow`) and stdio JSON-RPC 2.0 MCP servers for AI coding agents (`spatial_audit`, `spatial_diff`, `stateflow_validate`, `stateflow_graph`, `stateflow_run`).
 - Concise `.ui` spec language reference (`docs/SPEC_LANGUAGE.md`), 1-prompt AI agent setup guide (`docs/AGENT_SETUP_PROMPT.md`), and extended multi-state examples (`examples/`).
 
-[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/skad0/spatial-check/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/skad0/spatial-check/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/skad0/spatial-check/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/skad0/spatial-check/compare/v0.1.2...v0.2.0
