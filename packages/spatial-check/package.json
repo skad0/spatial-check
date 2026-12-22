@@ -1,6 +1,6 @@
 {
   "name": "@spatial-check/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Geometry-first visual verification for any web or desktop UI — ESLint for live rendered layout.",
   "license": "MIT",

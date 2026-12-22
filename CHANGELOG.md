@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Added
+- **oracle:** report content that spills out of its container onto other content (a20d8e2)
+
 ### Changed
 - `UNINTENDED_OVERLAP` and `OVERLAP` now also report content that spills out of its container onto other content, such as text running into the next table cell. Pages that passed before may get new findings.
 
@@ -110,7 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLIs (`spatial-check`, `stateflow`) and stdio JSON-RPC 2.0 MCP servers for AI coding agents (`spatial_audit`, `spatial_diff`, `stateflow_validate`, `stateflow_graph`, `stateflow_run`).
 - Concise `.ui` spec language reference (`docs/SPEC_LANGUAGE.md`), 1-prompt AI agent setup guide (`docs/AGENT_SETUP_PROMPT.md`), and extended multi-state examples (`examples/`).
 
-[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/skad0/spatial-check/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/skad0/spatial-check/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/skad0/spatial-check/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/skad0/spatial-check/compare/v0.1.1...v0.1.2
