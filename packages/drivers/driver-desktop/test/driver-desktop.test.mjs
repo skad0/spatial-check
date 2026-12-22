@@ -161,4 +161,28 @@ state ShareOpen:
     await assert.rejects(driver.perform({ verb: 'wait', target: { text: 'Never' } }), /timeout waiting for/);
     await assert.rejects(driver.perform({ verb: 'scroll', direction: 'down' }), /does not support "scroll" \(supported: open, press, wait, click, tap, fill, hover\)/);
   });
+
+  it('hides identifiers from see, keeps controls in empty groups and shows the value of a field', () => {
+    const size = (width, height) => ({ AXPosition: { x: 100, y: 80 }, AXSize: { width, height } });
+    const { semanticNodes } = macosAxToSpatial({ AXRole: 'AXWindow', ...size(900, 600), AXChildren: [
+      { AXRole: 'AXImage', AXIdentifier: 'error-icon', ...size(20, 20) },
+      { AXRole: 'AXGroup', ...size(0, 0), AXChildren: [{ AXRole: 'AXButton', AXTitle: 'Pay', ...size(50, 20) }] },
+      { AXRole: 'AXTextField', AXTitle: 'Email', AXValue: 'a@b.co', ...size(90, 20) },
+    ] });
+    assert.deepEqual(semanticNodes.map((n) => [n.name, n.text]), [['', ''], ['Pay', 'Pay'], ['Email', 'Email a@b.co']]);
+    const at = (right, bottom) => ({ BoundingRectangle: { left: 0, top: 0, right, bottom } });
+    const windows = windowsUiaToSpatial({ ControlType: 'Window', ...at(800, 600), Children: [{ ControlType: 'Pane', AutomationId: 'error', ...at(0, 0), Children: [{ ControlType: 'Button', Name: 'Pay', ...at(50, 20) }] }] });
+    assert.deepEqual(windows.semanticNodes.map((n) => n.name), ['Pay']);
+  });
+
+  it('clicks outside in screen coordinates, away from the system menu and the open menu', async () => {
+    const clicks = [];
+    const menu = { AXRole: 'AXMenu', AXPosition: { x: 100, y: 80 }, AXSize: { width: 600, height: 600 } };
+    const driver = createDesktopDriver({
+      platform: 'macos',
+      execBridge: async (cmd) => { if (cmd.op === 'clickPoint') clicks.push([cmd.x, cmd.y]); return cmd.op === 'dump' ? { ...MACOS_WINDOW_CLEAN, AXChildren: [menu] } : {}; },
+    });
+    await driver.perform({ verb: 'click', target: { kind: 'outside' } });
+    assert.deepEqual(clicks, [[100 + 873, 80 + 300]]);
+  });
 });

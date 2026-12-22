@@ -10,7 +10,8 @@ const XCUI_ROLE_MAP = {
   XCUIElementTypeSecureTextField: 'textbox',
   XCUIElementTypeSearchField: 'textbox',
   XCUIElementTypeTextView: 'textbox',
-  XCUIElementTypeSwitch: 'checkbox',
+  XCUIElementTypeSwitch: 'switch',
+  XCUIElementTypeToggle: 'switch',
   XCUIElementTypeCheckBox: 'checkbox',
   XCUIElementTypeRadioButton: 'radio',
   XCUIElementTypePicker: 'combobox',
@@ -46,11 +47,18 @@ const INTERACTIVE_TYPES = new Set([
   'XCUIElementTypeSearchField',
   'XCUIElementTypeTextView',
   'XCUIElementTypeSwitch',
+  'XCUIElementTypeToggle',
   'XCUIElementTypeCheckBox',
   'XCUIElementTypeRadioButton',
   'XCUIElementTypeTab',
   'XCUIElementTypeMenuItem',
 ]);
+
+/** WebDriverAgent sends short names such as `Button`; Appium and the Swift bridge send the full ones. */
+const fullType = (type) => (!type || String(type).startsWith('XCUIElementType') ? type || 'XCUIElementTypeOther' : `XCUIElementType${type}`);
+
+/** WebDriverAgent sends booleans as "0" and "1". Undefined when the field is absent. */
+const flag = (value) => (value === undefined || value === null ? undefined : value === true || value === 1 || value === '1' || value === 'true');
 
 function round(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -93,15 +101,23 @@ export function iosTreeToSpatial(tree, meta = {}) {
   function detectPeerGroup(item, parentItem, parentId) {
     if (item.peerGroup) return item.peerGroup;
     if (!parentItem) return null;
-    const pType = parentItem.type || '';
-    if (!/CollectionView|Table|StackView|HStack/i.test(pType)) return null;
-    const peers = (parentItem.children || []).filter((c) => c.type === item.type);
-    return peers.length >= 2 ? `${parentId || 'root'}:${shortType(item.type)}` : null;
+    if (!/CollectionView|Table|StackView|HStack/i.test(parentItem.type || '')) return null;
+    // Items of different widths are different things, such as a thumbnail and its text.
+    const widthOf = (c) => Number((c.rect || c.frame)?.width ?? c.rect?.w) || 0;
+    const width = widthOf(item);
+    const alike = (parentItem.children || []).filter((c) => c.type === item.type && Math.abs(widthOf(c) - width) <= width * 0.02 + 1);
+    return alike.length >= 2 ? `${parentId || 'root'}:${shortType(item.type)}~${widthOf(alike[0])}` : null;
   }
 
-  function walk(item, parentId, parentItem, parentPath, siblingIdx, semanticParentId = null) {
+  function walk(item, parentId, parentItem, parentPath, siblingIdx, semanticParentId = null, isParentHidden = false) {
     if (!item || typeof item !== 'object') return 0;
-    if (item.isVisible === false || item.hidden === true || item.alpha === 0) return 0;
+    if (flag(item.hidden) || item.alpha === 0) return 0;
+    // A container can be reported as invisible while something in it is visible.
+    const walkChildrenOnly = (isHidden) => {
+      const path = `${parentPath}${parentPath ? ' > ' : ''}${shortType(item.type)}:nth(${siblingIdx})`;
+      return (item.children || []).reduce((n, ch, i) => n + walk(ch, parentId, item, path, i, semanticParentId, isHidden), 0);
+    };
+    if (!(flag(item.isVisible) ?? !isParentHidden)) return walkChildrenOnly(true);
 
     const r = item.rect || item.frame || {};
     const x = round(r.x);
@@ -109,26 +125,27 @@ export function iosTreeToSpatial(tree, meta = {}) {
     const w = round(r.width ?? r.w ?? 0);
     const h = round(r.height ?? r.h ?? 0);
 
-    const type = item.type || 'XCUIElementTypeOther';
+    const type = fullType(item.type);
     const isInteractive =
-      Boolean(item.isHittable && item.isEnabled !== false && INTERACTIVE_TYPES.has(type)) ||
+      (INTERACTIVE_TYPES.has(type) && (flag(item.isHittable) ?? true) && (flag(item.isEnabled) ?? true)) ||
       Boolean(item.isInteractive);
 
-    if (w <= 0 && h <= 0 && !isInteractive) return 0;
+    if (w <= 0 && h <= 0 && !isInteractive) return walkChildrenOnly(false);
 
     const id = makeId(item, parentPath, siblingIdx);
     const role = item.role || XCUI_ROLE_MAP[type] || null;
     const label = String(item.label || item.title || '').trim();
     const valStr = item.value !== undefined && item.value !== null && typeof item.value !== 'object' ? String(item.value).trim() : '';
-    const text = (label || valStr).trim();
+    // A field shows its value, whatever its label.
+    const text = role === 'textbox' && label && valStr ? `${label} ${valStr}` : label || valStr;
 
     const isPopover = POPOVER_TYPES.has(type) || Boolean(item.isPopover);
     const isFloating = isPopover || Boolean(item.isFloating);
 
     // Optional Tier-2 fields from Swift `#if DEBUG` UIWindow debug hook:
     // `clipsToBounds`, `contentSize: { width, height }`, `intrinsicSize: { width, height }` (UILabel.sizeThatFits)
-    const clips = Boolean(item.clipsToBounds);
     const isScrollView = type === 'XCUIElementTypeScrollView' || Boolean(item.isScrollable);
+    const clips = Boolean(item.clipsToBounds) && !isScrollView; // a scroll view clips, but shows the rest when scrolled
     const contentW = item.contentSize?.width ?? item.intrinsicSize?.width ?? w;
     const contentH = item.contentSize?.height ?? item.intrinsicSize?.height ?? h;
 
@@ -171,9 +188,10 @@ export function iosTreeToSpatial(tree, meta = {}) {
         id,
         parentId: semanticParentId,
         role,
-        name: label || item.name || text || id,
+        name: label || text, // not the identifier, which nobody can see
         label,
         text,
+        ...(role === 'textbox' ? { value: valStr } : {}),
         visible: true,
         rectPt: { x, y, w, h },
       });

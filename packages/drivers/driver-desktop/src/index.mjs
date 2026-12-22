@@ -3,7 +3,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { TIER1_AUDIT_RULES, findSemanticTarget } from '@spatial-check/stateflow/driver';
+import { TIER1_AUDIT_RULES, pointOutside, waitForSemanticTarget } from '@spatial-check/stateflow/driver';
 import { macosAxToSpatial, windowsUiaToSpatial } from './ax-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -37,19 +37,14 @@ export function createDesktopDriver(options = {}) {
     supportedAuditRules: [...TIER1_AUDIT_RULES],
   };
 
-  async function waitForTarget(target) {
-    const deadline = Date.now() + (options.actionTimeoutMs ?? 10000);
-    for (;;) {
-      const { semanticNodes } = await dumpTree();
-      if (findSemanticTarget(semanticNodes, target)) return;
-      if (Date.now() >= deadline) throw new Error(`DesktopDriver timeout waiting for ${JSON.stringify(target)}`);
-      await new Promise((r) => setTimeout(r, 150));
-    }
-  }
+  const waitForTarget = (target) => waitForSemanticTarget(async () => (await dumpTree()).semanticNodes, target, options.actionTimeoutMs ?? 10000);
 
   async function dumpTree(width) {
     const rawTree = await execBridge({ op: 'dump', appName, ...(width ? { width } : {}) });
-    return mapper(rawTree, { appName, viewportWidthPx: width });
+    const tree = mapper(rawTree, { appName, viewportWidthPx: width });
+    // An empty window would satisfy every `not see`.
+    if (tree.snapshot.nodes.length === 0) throw new Error('no UI tree: the app has no window');
+    return tree;
   }
 
   return {
@@ -87,15 +82,15 @@ export function createDesktopDriver(options = {}) {
         return;
       }
       if (step.target && step.target.kind === 'outside') {
-        await execBridge({ op: 'clickPoint', appName, x: 4, y: 4 });
+        const { snapshot, origin } = await dumpTree();
+        const { x, y } = pointOutside(snapshot);
+        await execBridge({ op: 'clickPoint', appName, x: origin.x + x, y: origin.y + y });
         return;
       }
       if (!TARGET_VERBS.has(verb)) {
         throw new Error(`DesktopDriver does not support "${verb}" (supported: open, press, wait, ${[...TARGET_VERBS].join(', ')})`);
       }
-      const { semanticNodes } = await dumpTree();
-      const hit = findSemanticTarget(semanticNodes, step.target);
-      if (!hit) throw new Error(`DesktopDriver could not find element ${JSON.stringify(step.target)}`);
+      const hit = await waitForTarget(step.target);
 
       if (verb === 'click' || verb === 'tap') {
         await execBridge({ op: 'press', appName, id: hit.id, rect: hit.screenRect });

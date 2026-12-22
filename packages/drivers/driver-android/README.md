@@ -52,9 +52,10 @@ A UIAutomator dump has bounding boxes only, so `CONTAINER_CLIP` is skipped. If y
 
 | `createAndroidDriver` option | Default | |
 |---|---|---|
-| `packageName` | | Application ID to launch and reset |
+| `packageName` | | Application ID to launch and reset. With it, every run starts with the app stopped |
 | `serial` | the only device | Which device to use, from `adb devices` |
 | `density`, `screenWidthPx`, `screenHeightPx` | read from the device | |
+| `actionTimeoutMs` | `10000` | How long an action waits for its target |
 | `tier2HookUrl` | | Address of the richer dump |
 | `fetchHook` | HTTP GET | `async (url) => xml`, to fetch it another way |
 | `execAdb` | runs `adb` | `async (args) => output`, for a remote device or tests |

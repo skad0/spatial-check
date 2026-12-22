@@ -54,7 +54,8 @@ A state contains any of these:
 | `see …` / `not see …` | What must, or must not, be visible |
 | `-> action => State` | A transition |
 | `keep: alignment, gaps` | What must not get worse compared with the previous state |
-| `layout:`, `tap >=`, `forbid` | Replaces the `always` rule for this state |
+| `layout:`, `tap >=` | Replaces the `always` rule for this state |
+| `forbid` | Adds to what `always` forbids |
 | `capture screenshot` | Take one here even when everything passes |
 
 ## What to see
@@ -67,6 +68,8 @@ A state contains any of these:
 | `button "Pay"` | An element with this ARIA role and accessible name |
 | `menu ["Edit", "Delete"]` | A container with this role that holds every item |
 | `outside` | A point outside any menu or dialog, for `click` and `tap` |
+
+On native platforms an action can also name an element by its identifier, such as an Android resource id. `see` cannot, because an identifier is not visible.
 
 Roles include `alert`, `button`, `checkbox`, `combobox`, `dialog`, `heading`, `link`, `list`, `menu`, `menuitem`, `progressbar`, `radio`, `status`, `switch`, `tab`, `table`, `textbox` and other ARIA roles. Native HTML has them implicitly: `<select>` is a `combobox`, `<input type="checkbox">` a `checkbox`. `textbox` also matches search and number inputs.
 
@@ -110,7 +113,7 @@ A spaced `|` makes separate transitions, so each way is tested:
 -> press Escape | click outside | click "Cancel" => Cart
 ```
 
-`click|tap "Save"` without spaces is one transition that uses whichever the platform supports.
+`click|tap "Save"` without spaces is one transition that uses whichever the platform supports. `open`, `press`, `wait`, `swipe` and `scroll` cannot be combined this way.
 
 An alias names either form:
 
@@ -175,4 +178,4 @@ flow promo:
   Cart -> Discounted
 ```
 
-Other strategies ignore flows and work out their own routes.
+The `explicit` strategy needs at least one flow. Other strategies ignore flows and work out their own routes.

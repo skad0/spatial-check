@@ -14,7 +14,10 @@ public final class StateflowDebugBridge {
     public func start(port: UInt16 = 8101) {
         guard listener == nil, let nwPort = NWEndpoint.Port(rawValue: port) else { return }
         do {
-            let l = try NWListener(using: .tcp, on: nwPort)
+            // Loopback only: the response holds whatever is on screen, and anyone on the network could ask.
+            let parameters = NWParameters.tcp
+            parameters.requiredInterfaceType = .loopback
+            let l = try NWListener(using: parameters, on: nwPort)
             l.newConnectionHandler = { conn in
                 conn.start(queue: .global(qos: .userInitiated))
                 conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, _, _ in
@@ -54,6 +57,11 @@ public final class StateflowDebugBridge {
             "isHittable": view.isUserInteractionEnabled && !view.isHidden,
             "clipsToBounds": view.clipsToBounds
         ]
+        if let field = view as? UITextField {
+            node["value"] = field.text ?? ""
+        } else if let textView = view as? UITextView {
+            node["value"] = textView.text ?? ""
+        }
         if let scroll = view as? UIScrollView {
             node["isScrollable"] = true
             node["contentSize"] = ["width": scroll.contentSize.width, "height": scroll.contentSize.height]
@@ -69,7 +77,28 @@ public final class StateflowDebugBridge {
         return node
     }
 
+    /// Alerts, sheets and popovers are ordinary views; what makes them one is how their controller is shown.
+    private static func presentedType(for view: UIView) -> String? {
+        guard let controller = view.next as? UIViewController, controller.view === view else { return nil }
+        if let alert = controller as? UIAlertController {
+            return alert.preferredStyle == .alert ? "XCUIElementTypeAlert" : "XCUIElementTypeSheet"
+        }
+        guard controller.presentingViewController?.presentedViewController === controller else { return nil }
+        switch controller.modalPresentationStyle {
+        case .popover: return "XCUIElementTypePopover"
+        case .pageSheet, .formSheet: return "XCUIElementTypeSheet"
+        default: return nil
+        }
+    }
+
     private static func xcuiType(for view: UIView) -> String {
+        if let presented = presentedType(for: view) { return presented }
+        if view.accessibilityTraits.contains(.header) { return "XCUIElementTypeHeading" }
+        if view is UITableViewCell || view is UICollectionViewCell { return "XCUIElementTypeCell" }
+        if view is UITableView { return "XCUIElementTypeTable" }
+        if view is UICollectionView { return "XCUIElementTypeCollectionView" }
+        if view is UINavigationBar { return "XCUIElementTypeNavigationBar" }
+        if view is UITabBar { return "XCUIElementTypeTabBar" }
         if view is UIButton { return "XCUIElementTypeButton" }
         if view is UILabel { return "XCUIElementTypeStaticText" }
         if view is UITextField { return "XCUIElementTypeTextField" }

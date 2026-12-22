@@ -1,6 +1,6 @@
 // Capability-tiered AppDriver contract, validation, and cross-platform verb resolution.
 
-export { findSemanticTarget } from './semantics.mjs';
+export { findSemanticTarget, pointOutside, waitForSemanticTarget } from './semantics.mjs';
 
 export const TIER1_AUDIT_RULES = Object.freeze([
   'HORIZONTAL_OVERFLOW',

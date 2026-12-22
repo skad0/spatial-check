@@ -45,8 +45,10 @@ function buildAuditOptionsForState(ir, stateDef, capabilities) {
 
 function resolveUrl(baseUrl, url) {
   if (!url) return baseUrl || undefined;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return url;
+  if (/^(?:[a-z][a-z0-9+.-]*:\/\/|(?:about|blob|data|mailto|tel):)/i.test(url)) return url;
   if (!baseUrl) return url;
+  // A deep-link prefix such as `shop://` has no host to put a slash after.
+  if (baseUrl.endsWith('://')) return baseUrl + url.replace(/^\/+/, '');
   return baseUrl.replace(/\/+$/, '') + '/' + url.replace(/^\/+/, '');
 }
 
@@ -57,9 +59,21 @@ const ASSERT_POLL_MS = 100;
 async function awaitAssertions(driver, assertions, timeoutMs) {
   const deadline = performance.now() + timeoutMs;
   for (;;) {
-    const result = evaluateSemanticAssertions(assertions, await driver.observeSemantics());
+    const result = evaluateSemanticAssertions(assertions, await observe(() => driver.observeSemantics(), deadline));
     if (result.ok || performance.now() >= deadline) return result;
     await new Promise((resolve) => setTimeout(resolve, ASSERT_POLL_MS));
+  }
+}
+
+/** Looking at the app fails while it navigates or animates, so try until `deadline`. */
+async function observe(look, deadline) {
+  for (;;) {
+    try {
+      return await look();
+    } catch (err) {
+      if (performance.now() >= deadline) throw err;
+      await new Promise((resolve) => setTimeout(resolve, ASSERT_POLL_MS));
+    }
   }
 }
 
@@ -167,13 +181,23 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     if (captureRecording) recordingSteps.push({ name: `${run.name}:${stateName}`, snapshots: [], failures: [error] });
   }
 
+  /** Returns an error record when the app could not be looked at. That is a failed step, not a crash. */
   async function verifyCurrentState(stateDef, viaTransition) {
-    const semanticResult = await awaitAssertions(
-      driver,
-      stateDef.assertions,
-      options.assertTimeoutMs ?? DEFAULT_ASSERT_TIMEOUT_MS,
-    );
-    const snapshots = await driver.observeGeometry(viewport === null ? undefined : [].concat(viewport));
+    const timeoutMs = options.assertTimeoutMs ?? DEFAULT_ASSERT_TIMEOUT_MS;
+    let semanticResult;
+    let snapshots;
+    try {
+      semanticResult = await awaitAssertions(driver, stateDef.assertions, timeoutMs);
+      snapshots = await observe(
+        () => driver.observeGeometry(viewport === null ? undefined : [].concat(viewport)),
+        performance.now() + timeoutMs,
+      );
+    } catch (err) {
+      const action = `check ${stateDef.name}`;
+      const error = { kind: 'ACTION_FAILED', message: `${action} failed: ${describeError(err)}`, action, ...(stateDef.line ? { line: stateDef.line } : {}) };
+      await recordActionFailure(error, stateDef.name, viaTransition ? viaTransition.variant : 'entry');
+      return error;
+    }
     const { auditOpts, skippedRules: skippedAuditRules } = buildAuditOptionsForState(ir, stateDef, capabilities);
     const keep = filterDiffRulesByCapabilities(stateDef.diffRules, capabilities);
     const skippedRules = [...skippedAuditRules, ...keep.skippedRules];
@@ -189,7 +213,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     if (!ok) runOk = false;
 
     const wantsScreenshot = !ok || Boolean(stateDef.captureScreenshot) || alwaysScreenshots;
-    const screenshotPath = wantsScreenshot ? await takeScreenshot(stateDef.name) : null;
+    const screenshotPath = wantsScreenshot ? await takeScreenshot(stateDef.name).catch(() => null) : null;
 
     const stepRecord = {
       state: stateDef.name,
@@ -212,7 +236,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
       });
     }
     prevSnapshots = needsDiffSnapshots ? snapshots : null;
-    return ok;
+    return null;
   }
 
   const resetStep = { label: `open ${resetUrl || 'app'}`, run: () => driver.reset(resetUrl) };
@@ -220,13 +244,13 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   // `reset` already opened the page, so an `open` that comes first would only load it again. One that
   // follows a hook still runs: the hook may have seeded data the page reads on load.
   const remainingEntrySteps = entrySteps[0] === firstOpen ? entrySteps.slice(1) : entrySteps;
-  const entryError = await attemptSteps([resetStep, ...remainingEntrySteps], entryState.line, (step) =>
+  let entryError = await attemptSteps([resetStep, ...remainingEntrySteps], entryState.line, (step) =>
     step === resetStep
       ? step.run()
       : executeActionStep(step, ir, driver, capabilities, hooks, { run: run.name, state: entryState.name }),
   );
   if (entryError) await recordActionFailure(entryError, entryState.name, 'entry');
-  else await verifyCurrentState(entryState, null);
+  else entryError = await verifyCurrentState(entryState, null);
 
   for (const tr of entryError ? [] : run.transitions || []) {
     if (!runOk && options.stopOnFirstFailure) break;
@@ -242,7 +266,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
       await recordActionFailure(error, tr.to, tr.variant);
       break;
     }
-    await verifyCurrentState(ir.states[tr.to], tr);
+    if (await verifyCurrentState(ir.states[tr.to], tr)) break;
     completed.push(tr);
   }
 
@@ -281,7 +305,7 @@ function replanAfterFailure(ir, results) {
  */
 function planPasses(ir, driver, capabilities, options) {
   if (!capabilities.supportsViewportResize) return [null];
-  const widths = options.viewports || ir.viewports || [1280, 390];
+  const widths = [options.viewports, ir.viewports].find((list) => list?.length > 0) || [1280, 390];
   return typeof driver.setViewport === 'function' ? widths : [widths];
 }
 

@@ -53,10 +53,11 @@ WebDriverAgent reports bounding boxes only, so `CONTAINER_CLIP` is skipped. To e
 
 | `createIosDriver` option | Default | |
 |---|---|---|
-| `bundleId` | | App to launch and reset |
+| `bundleId` | | App to launch and reset. With it, every run starts with the app stopped |
 | `wdaUrl` | `http://127.0.0.1:8100` | WebDriverAgent address |
 | `sessionId` | a new session | Use an existing WebDriverAgent session |
 | `udid` | `booted` | Which simulator |
+| `actionTimeoutMs` | `10000` | How long an action waits for its target |
 | `swiftHookUrl` | | Address of the debug bridge |
 | `screenWidthPt`, `screenHeightPt` | from the tree | |
 | `httpRequest`, `execSimctl` | `fetch`, `xcrun simctl` | Replacements, for tests or remote machines |

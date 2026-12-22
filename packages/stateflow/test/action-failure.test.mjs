@@ -103,3 +103,40 @@ describe('Failed actions', () => {
     await assert.rejects(runStateflow('app T\nstate S:\n  entry: do seed()\n', d), /Missing companion hook "seed\(\)"/);
   });
 });
+
+describe('An app that cannot be looked at', () => {
+  const driver = (over) => ({
+    opened: [],
+    capabilities: { platform: 'android', geometryTier: 'tier1-bounds' },
+    async start() {}, async stop() {}, async perform() {},
+    async reset(url) { this.opened.push(url); },
+    async observeSemantics() { return [{ role: 'heading', name: 'Home', text: 'Home' }]; },
+    async observeGeometry() { return []; },
+    async screenshot(p) { return p; },
+    ...over,
+  });
+  const spec = 'app T\nbase "shop://"\nstate A (open "/cart"):\n  see "Home"\n  -> click "Next" => B\nstate B:\n  see "Home"\n';
+  const run = (d, source = spec) => runStateflow(source, d, { assertTimeoutMs: 50 });
+
+  it('is looked at again, and is a failed step if that does not help', async () => {
+    let calls = 0;
+    const flaky = driver({ async observeSemantics() { if (++calls % 2) throw new Error('context destroyed'); return [{ text: 'Home' }]; } });
+    assert.equal((await runStateflow(spec, flaky)).ok, true);
+
+    const result = await run(driver({ async observeGeometry() { throw new Error('dump failed'); } }));
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.runs[0].steps.map((s) => s.actionError.message), ['check A failed: dump failed']);
+    assert.deepEqual([result.stats.coveredStates, result.totalActionFailures], [0, 1]);
+  });
+
+  it('keeps the results when a screenshot fails', async () => {
+    const result = await run(driver({ async screenshot() { throw new Error('ECONNREFUSED'); } }), spec.replace('see "Home"', 'see "Missing"'));
+    assert.match(result.runs[0].steps[0].semantics.failures[0].message, /Missing/);
+  });
+
+  it('is opened at a deep link made from a bare scheme', async () => {
+    const d = driver();
+    await run(d);
+    assert.equal(d.opened[0], 'shop://cart');
+  });
+});

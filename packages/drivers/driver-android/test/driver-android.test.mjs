@@ -91,7 +91,7 @@ describe('@spatial-check/driver-android — UIAutomator2 XML Mapper & ADB AppDri
           const x = Number(args[3]);
           const y = Number(args[4]);
           if (x > 100 && y > 250 && y < 410) screenState = 'MenuOpen';
-          else if (x <= 10 && y <= 10) screenState = 'Idle';
+          else if (x < 300 || x > 960 || y < 360 || y > 720) screenState = 'Idle'; // outside the menu
           return '';
         }
         if (args[0] === 'shell' && args[1] === 'input' && args[2] === 'keyevent') {
@@ -181,5 +181,96 @@ state MenuOpen:
     });
     const result = await runStateflow('app T\nstate S:\n  see "Info"\n  -> hover "Info" => H\nstate H:\n  see "Info"\n', driver);
     assert.equal(result.ok, true);
+  });
+
+  const android = (dump, options = {}) => {
+    const calls = [];
+    const driver = createAndroidDriver({
+      density: 1, screenWidthPx: 400, screenHeightPx: 800, actionTimeoutMs: 50,
+      execAdb: async (args) => {
+        calls.push(args.slice(1).join(' '));
+        return args.includes('uiautomator') ? (typeof dump === 'function' ? dump(calls) : dump) : '';
+      },
+      ...options,
+    });
+    return { driver, calls, inputs: () => calls.filter((c) => c.startsWith('input')) };
+  };
+  const view = (cls, text, bounds, attrs = '', children = '') => `<node class="android.widget.${cls}" text="${text}" bounds="${bounds}" ${attrs}>${children}</node>`;
+  const dumpOf = (nodes, rotation = 0) => `<hierarchy rotation="${rotation}">${nodes}</hierarchy>`;
+  const map = (nodes, rotation) => androidXmlToSpatial(dumpOf(nodes, rotation), { density: 1, screenWidthPx: 400, screenHeightPx: 800 });
+
+  it('fails when there is no dump instead of checking an empty screen', async () => {
+    for (const output of ['ERROR: could not get idle state.\n', '<hierarchy rotation="0"></hierarchy>']) {
+      const { driver } = android(output);
+      driver.screenshot = async (file) => file;
+      const result = await runStateflow('app T\nstate A:\n  not see "Error"\n', driver, { assertTimeoutMs: 20 });
+      assert.equal(result.ok, false);
+      assert.match(result.runs[0].steps[0].actionError.message, /no UI dump/);
+    }
+  });
+
+  it('maps roles, character references, rotation and views in empty containers', () => {
+    const roles = ['RadioButton', 'ToggleButton', 'Switch', 'ImageButton', 'DropDownListView'].map((c) => map(view(c, 'x', '[0,0][50,50]')).semanticNodes[0].role);
+    assert.deepEqual(roles, ['radio', 'checkbox', 'switch', 'button', 'menu']);
+    assert.equal(map(view('TextView', 'Hi&#10;you &#x1F600; &amp;#10;', '[0,0][50,50]')).semanticNodes[0].text, 'Hi\nyou 😀 &#10;');
+    assert.equal(map(view('Button', 'Pay', '[700,0][800,50]'), 1).snapshot.viewportWidthPx, 800);
+    assert.equal(map(view('FrameLayout', '', '[0,0][0,0]', '', view('Button', 'Pay', '[0,0][50,50]'))).semanticNodes[0].name, 'Pay');
+    const scroller = map(view('ScrollView', '', '[0,0][400,800]', 'scrollable="true" clips-children="true" scroll-height-dp="3000"')).snapshot;
+    assert.deepEqual(audit([scroller]).findings, []);
+  });
+
+  it('shows ids to actions but not to see', async () => {
+    const icon = dumpOf(view('ImageView', '', '[0,0][50,50]', 'resource-id="com.shop:id/error_icon"'));
+    const { driver, inputs } = android(icon);
+    assert.equal((await runStateflow('app T\nstate A:\n  not see "error"\n', driver)).ok, true);
+    await driver.perform({ verb: 'tap', target: { text: 'com.shop:id/error_icon' } });
+    assert.deepEqual(inputs(), ['input tap 25 25']);
+  });
+
+  it('compares heights only between items of the same width', () => {
+    const row = (...items) => map(view('LinearLayout', '', '[0,0][400,300]', '', items.map(([x1, x2, y2]) => view('FrameLayout', '', `[${x1},0][${x2},${y2}]`, '', view('TextView', 'x', `[${x1},0][${x2},10]`))).join(''))).snapshot;
+    assert.deepEqual(audit([row([0, 80, 80], [100, 380, 40])]).findings, [], 'thumbnail and text');
+    assert.deepEqual(audit([row([0, 180, 80], [200, 380, 40])]).findings.map((f) => f.kind), ['PEER_ASYMMETRY']);
+  });
+
+  it('scrolls in every direction, and to a target until it appears', async () => {
+    const plain = android(dumpOf(view('TextView', 'Top', '[0,0][50,50]')));
+    for (const direction of ['down', 'up', 'left', 'right']) await plain.driver.perform({ verb: 'scroll', direction });
+    await plain.driver.perform({ verb: 'swipe', direction: 'left' });
+    assert.deepEqual(plain.inputs(), ['input swipe 200 600 200 240 250', 'input swipe 200 240 200 600 250', 'input swipe 80 400 320 400 250', 'input swipe 320 400 80 400 250', 'input swipe 200 400 40 400 220']);
+    await assert.rejects(plain.driver.perform({ verb: 'scroll', target: { text: 'Footer' } }), /could not scroll to/);
+
+    const long = android((calls) => dumpOf(view('TextView', ['Top', 'Middle', 'Footer'][calls.filter((c) => c.includes('swipe')).length] ?? 'End', '[0,0][50,50]')));
+    await long.driver.perform({ verb: 'scroll', target: { text: 'Footer' } });
+    assert.equal(long.inputs().length, 2);
+  });
+
+  it('waits for a target, replaces text on fill, clears long text and refuses key combinations', async () => {
+    let dumps = 0;
+    const late = android(() => (++dumps < 3 ? 'ERROR' : dumpOf(view('Button', 'Save as draft', '[0,0][10,10]') + view('Button', 'Save', '[20,0][40,20]'))), { actionTimeoutMs: 2000 });
+    await late.driver.perform({ verb: 'click', target: { role: 'button', name: 'Save' } });
+    assert.deepEqual(late.inputs(), ['input tap 30 10']);
+
+    const long = 'someone.with.long.name@example.com';
+    const field = android(dumpOf(view('EditText', long, '[0,0][50,50]')));
+    await field.driver.perform({ verb: 'fill', target: { role: 'input', name: long }, value: 'new' });
+    const [, clear, type] = field.inputs();
+    assert.equal(clear.match(/KEYCODE_DEL/g).length, long.length);
+    assert.equal(type, 'input text new');
+    await field.driver.perform({ verb: 'press', key: 'ArrowDown' });
+    assert.equal(field.inputs().at(-1), 'input keyevent KEYCODE_DPAD_DOWN');
+    await assert.rejects(field.driver.perform({ verb: 'press', key: 'Meta+K' }), /combination/);
+  });
+
+  it('stops the app before a deep link, and keeps the size and density it was given', async () => {
+    const { driver, calls } = android('', { packageName: 'com.shop' });
+    await driver.reset('shop://cart');
+    assert.deepEqual(calls, ['am force-stop com.shop', 'am start -W -a android.intent.action.VIEW -d shop://cart']);
+    const own = createAndroidDriver({
+      density: 2,
+      execAdb: async (args) => (args.includes('size') ? 'Physical size: 400x800' : args.includes('density') ? 'Physical density: 480' : dumpOf(view('TextView', 'x', '[0,0][9,9]'))),
+    });
+    await own.start();
+    assert.equal((await own.observeGeometry())[0].viewportWidthPx, 200);
   });
 });

@@ -15,6 +15,7 @@ export class StateflowSyntaxError extends Error {
 }
 
 const LAYOUT_RULE_MAP = {
+  __proto__: null, // `layout: constructor` is not a rule
   'no-overflow': 'HORIZONTAL_OVERFLOW',
   'no overflow': 'HORIZONTAL_OVERFLOW',
   'horizontal-overflow': 'HORIZONTAL_OVERFLOW',
@@ -49,6 +50,7 @@ const ALL_LAYOUT_RULES = [
 ];
 
 const DIFF_RULE_MAP = {
+  __proto__: null,
   alignment: 'ALIGNMENT_DRIFT',
   'alignment-drift': 'ALIGNMENT_DRIFT',
   gaps: 'GAP_COLLAPSE',
@@ -134,6 +136,8 @@ const KNOWN_ROLES = new Set([
 
 const QUOTED_RE = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/;
 const SCROLL_DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
+/** These take an operand of their own, so `click|press Enter` cannot mean what it says. */
+const UNCOMBINABLE_VERBS = new Set(['open', 'press', 'wait', 'swipe', 'scroll']);
 const TARGET_REQUIRED_VERBS = new Set(['click', 'double-click', 'tap', 'hover', 'fill', 'clear', 'select']);
 // IRs whose `always` block (own or imported) names layout rules explicitly, so importers can inherit them.
 const explicitLayoutIrs = new WeakSet();
@@ -153,27 +157,27 @@ const KNOWN_VERBS = new Set([
   'wait',
 ]);
 
+/** Index just past the string or regex that starts at `i`, or `i` when none does. */
+function skipLiteral(str, i) {
+  const open = str[i];
+  const isRegex = open === '/' && (i === 0 || /[\s,]/.test(str[i - 1]));
+  if (open !== '"' && open !== "'" && !isRegex) return i;
+  let inClass = false; // `/` does not end a regex inside [...]
+  for (let k = i + 1; k < str.length; k++) {
+    if (str[k] === '\\') k++;
+    else if (isRegex && str[k] === '[') inClass = true;
+    else if (isRegex && str[k] === ']') inClass = false;
+    else if (str[k] === open && !inClass) return k + 1;
+  }
+  return str.length;
+}
+
 function stripComment(rawLine) {
-  let inQuote = null;
-  let inRegex = false;
-  for (let i = 0; i < rawLine.length; i++) {
-    const ch = rawLine[i];
-    const prev = i > 0 ? rawLine[i - 1] : '';
-    if (inQuote) {
-      if (ch === inQuote && prev !== '\\') inQuote = null;
-      continue;
-    }
-    if (inRegex) {
-      if (ch === '/' && prev !== '\\') inRegex = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inQuote = ch;
-    } else if (ch === '/' && (i === 0 || /\s/.test(prev))) {
-      inRegex = true;
-    } else if (ch === '#') {
-      return rawLine.slice(0, i);
-    }
+  for (let i = 0; i < rawLine.length; ) {
+    const end = skipLiteral(rawLine, i);
+    if (end > i) i = end;
+    else if (rawLine[i] === '#') return rawLine.slice(0, i);
+    else i++;
   }
   return rawLine;
 }
@@ -181,32 +185,15 @@ function stripComment(rawLine) {
 function splitTopLevel(str, delimiter) {
   const parts = [];
   let cur = '';
-  let inQuote = null;
-  let inRegex = false;
   let depthBracket = 0;
   let depthParen = 0;
 
   for (let i = 0; i < str.length; i++) {
     const ch = str[i];
-    const prev = i > 0 ? str[i - 1] : '';
-    if (inQuote) {
-      cur += ch;
-      if (ch === inQuote && prev !== '\\') inQuote = null;
-      continue;
-    }
-    if (inRegex) {
-      cur += ch;
-      if (ch === '/' && prev !== '\\') inRegex = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inQuote = ch;
-      cur += ch;
-      continue;
-    }
-    if (ch === '/' && (i === 0 || /[\s,]/.test(prev))) {
-      inRegex = true;
-      cur += ch;
+    const end = skipLiteral(str, i);
+    if (end > i) {
+      cur += str.slice(i, end);
+      i = end - 1;
       continue;
     }
     if (ch === '[') depthBracket++;
@@ -242,17 +229,21 @@ function splitTopLevel(str, delimiter) {
 
 function unquote(str, lineNum, sourceLine) {
   const s = str.trim();
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    return s.slice(1, -1).replace(/\\(["'\\])/g, '$1');
-  }
-  throw new StateflowSyntaxError(`Expected quoted string, got "${s}"`, lineNum, 1, sourceLine);
+  // The whole of it must be one string: `"Edit" "Delete"` with a comma missing would match nothing.
+  if (QUOTED_RE.test(s)) return s.slice(1, -1).replace(/\\(["'\\])/g, '$1');
+  throw new StateflowSyntaxError(`Expected one quoted string, got ${s}`, lineNum, 1, sourceLine);
 }
 
-function parseValueLiteral(str) {
+/** Text to look for. Nothing matches an empty one, so `not see ""` would always pass. */
+function unquoteText(str, lineNum, sourceLine) {
+  const text = unquote(str, lineNum, sourceLine);
+  if (!text.trim()) throw new StateflowSyntaxError('Text to look for must not be empty', lineNum, 1, sourceLine);
+  return text;
+}
+
+function parseValueLiteral(str, lineNum, sourceLine) {
   const s = str.trim();
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    return s.slice(1, -1).replace(/\\(["'\\])/g, '$1');
-  }
+  if (/^["']/.test(s)) return unquote(s, lineNum, sourceLine);
   if (s === 'true') return true;
   if (s === 'false') return false;
   if (s === 'null') return null;
@@ -260,7 +251,7 @@ function parseValueLiteral(str) {
   return s;
 }
 
-function parseHookArgs(argStr) {
+function parseHookArgs(argStr, lineNum, sourceLine) {
   const trimmed = argStr.trim();
   if (!trimmed) return {};
   const parts = splitTopLevel(trimmed, ',');
@@ -270,9 +261,9 @@ function parseHookArgs(argStr) {
     const colonIdx = p.indexOf(':');
     if (colonIdx > 0 && /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(p.slice(0, colonIdx).trim())) {
       const k = p.slice(0, colonIdx).trim();
-      named[k] = parseValueLiteral(p.slice(colonIdx + 1));
+      named[k] = parseValueLiteral(p.slice(colonIdx + 1), lineNum, sourceLine);
     } else {
-      positional.push(parseValueLiteral(p));
+      positional.push(parseValueLiteral(p, lineNum, sourceLine));
     }
   }
   if (positional.length > 0 && Object.keys(named).length === 0) return { _args: positional };
@@ -283,24 +274,27 @@ function parseHookArgs(argStr) {
 function parseTarget(raw, lineNum, sourceLine, { requireQuoted = false } = {}) {
   const s = raw.trim();
   if (!s) return null;
-  if (s === 'outside') return { kind: 'outside' };
+  if (s === 'outside') {
+    if (requireQuoted) throw new StateflowSyntaxError('"outside" is a place to click, not something to see', lineNum, 1, sourceLine);
+    return { kind: 'outside' };
+  }
 
   // role ["item1", "item2"]
   const listMatch = /^([a-z][a-z0-9-]*)\s+\[([\s\S]*)\]$/.exec(s);
   if (listMatch && KNOWN_ROLES.has(listMatch[1])) {
-    const items = splitTopLevel(listMatch[2], ',').map((it) => unquote(it, lineNum, sourceLine));
+    const items = splitTopLevel(listMatch[2], ',').map((it) => unquoteText(it, lineNum, sourceLine));
     return { role: listMatch[1], items };
   }
 
   // role "name"
   const roleNameMatch = /^([a-z][a-z0-9-]*)\s+("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/.exec(s);
   if (roleNameMatch && KNOWN_ROLES.has(roleNameMatch[1])) {
-    return { role: roleNameMatch[1], name: unquote(roleNameMatch[2], lineNum, sourceLine) };
+    return { role: roleNameMatch[1], name: unquoteText(roleNameMatch[2], lineNum, sourceLine) };
   }
 
   // Quoted plain text
   if (QUOTED_RE.test(s)) {
-    return { text: unquote(s, lineNum, sourceLine) };
+    return { text: unquoteText(s, lineNum, sourceLine) };
   }
 
   // A target that can never match must not parse: `not see <typo>` would always pass.
@@ -308,7 +302,7 @@ function parseTarget(raw, lineNum, sourceLine, { requireQuoted = false } = {}) {
   if (unknownRole && !KNOWN_ROLES.has(unknownRole[1])) {
     throw new StateflowSyntaxError(`Unknown role "${unknownRole[1]}" in target ${s}`, lineNum, 1, sourceLine);
   }
-  if (requireQuoted || unknownRole) {
+  if (requireQuoted || unknownRole || /^["']/.test(s)) {
     throw new StateflowSyntaxError(
       `Invalid target ${s} — use "text", role "name", or role ["item", ...]`,
       lineNum,
@@ -336,7 +330,7 @@ function parseSingleActionStep(rawStep, lineNum, sourceLine) {
   // `do hookName(arg: val)`
   const doMatch = /^do\s+([A-Za-z_][A-Za-z0-9_.-]*)\s*(?:\(([\s\S]*)\))?$/.exec(s);
   if (doMatch) {
-    return { kind: 'hook', hook: doMatch[1], args: parseHookArgs(doMatch[2] || '') };
+    return { kind: 'hook', hook: doMatch[1], args: parseHookArgs(doMatch[2] || '', lineNum, sourceLine) };
   }
 
   // Split leading verb_combo (e.g. `click|tap`, `double-click`, `activate`, `fill`) from remainder
@@ -381,7 +375,7 @@ function parseSingleActionStep(rawStep, lineNum, sourceLine) {
       kind: 'action',
       verbs,
       target: parseTarget(eqParts[0], lineNum, sourceLine),
-      value: parseValueLiteral(eqParts[1]),
+      value: parseValueLiteral(eqParts[1], lineNum, sourceLine),
     };
   }
 
@@ -447,6 +441,10 @@ export function formatStepLabel(step) {
   return [verbStr, dir + tgt].filter(Boolean).join(' ') + val;
 }
 
+/** `click|tap` and nothing more, so the target and value come from where the alias is used. */
+const isBareVerb = (step) =>
+  step.kind === 'action' && ['target', 'key', 'url', 'durationMs', 'direction', 'value'].every((field) => step[field] === undefined);
+
 function expandStepWithAliases(step, aliases, visitedAliases = new Set()) {
   if (step.kind !== 'action' || !Array.isArray(step.verbs)) return [[step]];
 
@@ -464,7 +462,8 @@ function expandStepWithAliases(step, aliases, visitedAliases = new Set()) {
     // -> collapse cleanly into a single multi-verb step `{ verbs: ['click', 'tap'], target: step.target }`
     // unless branches include distinct full actions like `press Enter`!
     const allPureVerbs = aliasDef.branches.every(
-      (b) => b.steps.length === 1 && b.steps[0].kind === 'action' && !b.steps[0].target && !b.steps[0].key && !b.steps[0].url,
+      ({ steps: [only, ...more] }) =>
+        more.length === 0 && isBareVerb(only) && !(only.verbs.length === 1 && only.verbs[0] !== aliasName && aliases.has(only.verbs[0])),
     );
     if (allPureVerbs) {
       const mergedVerbs = [];
@@ -481,7 +480,8 @@ function expandStepWithAliases(step, aliases, visitedAliases = new Set()) {
     const expandedVariants = [];
     for (const branch of aliasDef.branches) {
       const boundSteps = branch.steps.map((bs) => {
-        if (bs.kind === 'action' && !bs.target && !bs.key && !bs.url && step.target) {
+        if (bs.verbs?.[0] === 'swipe' && !bs.target && step.target) return { ...bs, target: step.target };
+        if (isBareVerb(bs) && step.target) {
           return { ...bs, target: step.target, ...(step.value !== undefined ? { value: step.value } : {}) };
         }
         return structuredClone(bs);
@@ -576,11 +576,16 @@ function applyInvariantLine(targetObj, lineText, lineNum, sourceLine) {
     for (const item of splitTopLevel(forbidM[1], ',')) {
       const rxM = /^\/([\s\S]+)\/([gimsuy]*)$/.exec(item);
       if (rxM) {
+        try {
+          new RegExp(rxM[1], rxM[2]);
+        } catch (err) {
+          throw new StateflowSyntaxError(`Invalid pattern ${item} (${err.message})`, lineNum, 1, sourceLine);
+        }
         targetObj.forbiddenText.push({ pattern: rxM[1], flags: rxM[2] });
-      } else if ((item.startsWith('"') && item.endsWith('"')) || (item.startsWith("'") && item.endsWith("'"))) {
-        targetObj.forbiddenText.push({ literal: unquote(item, lineNum, sourceLine) });
+      } else if (/^["']/.test(item)) {
+        targetObj.forbiddenText.push({ literal: unquoteText(item, lineNum, sourceLine) });
       } else {
-        targetObj.forbiddenText.push({ literal: item });
+        throw new StateflowSyntaxError(`Invalid forbidden text ${item} — use /pattern/flags or "text"`, lineNum, 1, sourceLine);
       }
     }
     return;
@@ -591,7 +596,7 @@ function applyInvariantLine(targetObj, lineText, lineNum, sourceLine) {
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     const low = part.toLowerCase();
-    if (/^forbid\b/i.test(part) && parts.length > 1) {
+    if (/^forbid\b/i.test(part) && i > 0) {
       // `forbid` takes a comma-separated list, so it owns the rest of the line.
       applyInvariantLine(targetObj, parts.slice(i).join(', '), lineNum, sourceLine);
       return;
@@ -601,7 +606,7 @@ function applyInvariantLine(targetObj, lineText, lineNum, sourceLine) {
       if (!targetObj.layoutRules.includes(LAYOUT_RULE_MAP[low])) {
         targetObj.layoutRules.push(LAYOUT_RULE_MAP[low]);
       }
-    } else if (/^(?:tap\s*>=|min-tap|forbid|layout\s*:)/i.test(part)) {
+    } else if (parts.length > 1 && /^(?:tap\s*>=|min-tap|layout\s*:)/i.test(part)) {
       applyInvariantLine(targetObj, part, lineNum, sourceLine);
     } else {
       throw new StateflowSyntaxError(`Unrecognized invariant clause "${part}"`, lineNum, 1, sourceLine);
@@ -621,7 +626,7 @@ export function validateStateGraph(ir) {
 
   const setups = ir.setups || {};
   const checkStep = (owner, step) => {
-    if (step.kind === 'use' && !setups[step.setup]) {
+    if (step.kind === 'use' && !Object.hasOwn(setups, step.setup)) {
       errors.push(`${owner} references undefined setup "${step.setup}"`);
     }
     if (step.kind !== 'action') return;
@@ -629,6 +634,8 @@ export function validateStateGraph(ir) {
     for (const v of verbs) {
       if (!KNOWN_VERBS.has(v)) errors.push(`${owner} uses unknown verb or undefined alias "${v}"`);
     }
+    const uncombinable = verbs.length > 1 && verbs.find((v) => UNCOMBINABLE_VERBS.has(v));
+    if (uncombinable) errors.push(`${owner} combines "${verbs.join('|')}", but "${uncombinable}" must be separate (put spaces around the |)`);
     const needsTarget = verbs.find((v) => TARGET_REQUIRED_VERBS.has(v));
     if (needsTarget && !step.target) errors.push(`${owner} uses "${needsTarget}" without a target`);
     const takesValue = verbs.includes('fill') || verbs.includes('select');
@@ -667,6 +674,10 @@ export function validateStateGraph(ir) {
 
   // Validate flows
   for (const flow of ir.flows || []) {
+    if (flow.states.length === 0) errors.push(`Flow "${flow.name}" lists no states`);
+    else if (stateNames.has(flow.states[0]) && !(ir.entryStates || []).includes(flow.states[0])) {
+      errors.push(`Flow "${flow.name}" starts at "${flow.states[0]}", which is not an entry state: give it (open "/path") or start earlier`);
+    }
     for (const st of flow.states) {
       if (!stateNames.has(st)) {
         errors.push(`Flow "${flow.name}" references undefined state "${st}"`);
@@ -752,6 +763,13 @@ export function parseStateflow(source, options = {}) {
     applyInvariantLine(ir.always, text, lineNum, original);
   };
   const aliasMap = new Map();
+  const declared = new Set();
+  /** The later of two would silently win. Overriding an imported one is fine. */
+  const declareOnce = (kind, name, lineNum, original) => {
+    const key = `${kind} ${name}`;
+    if (declared.has(key)) throw new StateflowSyntaxError(`Duplicate ${kind} declaration "${name}"`, lineNum, 1, original);
+    declared.add(key);
+  };
   let currentBlock = null; // { kind: 'always'|'setup'|'state'|'flow', name?, indent }
   const rawTransitions = [];
 
@@ -905,7 +923,7 @@ export function parseStateflow(source, options = {}) {
           }
         }
         for (const [k, v] of Object.entries(subIr.setups)) {
-          if (!ir.setups[k]) ir.setups[k] = v;
+          if (!Object.hasOwn(ir.setups, k)) ir.setups[k] = v;
         }
         if (subIr.always.minTargetPx !== null && ir.always.minTargetPx === null) {
           ir.always.minTargetPx = subIr.always.minTargetPx;
@@ -938,6 +956,7 @@ export function parseStateflow(source, options = {}) {
     const aliasM = /^alias\s+([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*([\s\S]+)$/.exec(trimmed);
     if (aliasM) {
       const name = aliasM[1];
+      declareOnce('alias', name, lineNum, original);
       const def = { raw: aliasM[2].trim(), branches: parseTriggerBranches(aliasM[2], lineNum, original) };
       aliasMap.set(name, def);
       ir.aliases[name] = def;
@@ -947,6 +966,7 @@ export function parseStateflow(source, options = {}) {
     const setupM = /^setup\s+([A-Za-z_][A-Za-z0-9_-]*)\s*:$/.exec(trimmed);
     if (setupM) {
       const name = setupM[1];
+      declareOnce('setup', name, lineNum, original);
       ir.setups[name] = [];
       currentBlock = { kind: 'setup', name, indent };
       continue;
@@ -955,9 +975,7 @@ export function parseStateflow(source, options = {}) {
     const stateM = /^state\s+([A-Za-z_][A-Za-z0-9_-]*)(?:\s*\(([\s\S]+)\))?\s*:$/.exec(trimmed);
     if (stateM) {
       const name = stateM[1];
-      if (ir.states[name]) {
-        throw new StateflowSyntaxError(`Duplicate state declaration "${name}"`, lineNum, 1, original);
-      }
+      declareOnce('state', name, lineNum, original);
       const entrySteps = stateM[2]
         ? splitTopLevel(stateM[2], /\s+then\s+/i).map((p) => parseSingleActionStep(p, lineNum, original))
         : [];
@@ -977,6 +995,7 @@ export function parseStateflow(source, options = {}) {
 
     const flowM = /^flow\s+([A-Za-z_][A-Za-z0-9_-]*)\s*:$/.exec(trimmed);
     if (flowM) {
+      declareOnce('flow', flowM[1], lineNum, original);
       ir.flows.push({ name: flowM[1], states: [] });
       currentBlock = { kind: 'flow', name: flowM[1], indent };
       continue;

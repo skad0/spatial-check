@@ -382,7 +382,7 @@ export function createWebDriver(options = {}) {
             await loc.scrollIntoViewIfNeeded(actionTimeout);
           }
         } else {
-          const dy = step.direction === 'up' ? -400 : 400;
+          const dy = step.direction === 'up' ? -400 : step.direction === 'down' || !step.direction ? 400 : 0;
           const dx = step.direction === 'left' ? -300 : step.direction === 'right' ? 300 : 0;
           await p.evaluate(({ x, y }) => window.scrollBy(x, y), { x: dx, y: dy });
         }
@@ -390,7 +390,8 @@ export function createWebDriver(options = {}) {
         return;
       }
 
-      const loc = await resolveSemanticLocator(p, step.target, verb);
+      // `swipe left` without a target swipes the page.
+      const loc = verb === 'swipe' && !step.target ? p.locator('html') : await resolveSemanticLocator(p, step.target, verb);
       if (!loc) throw new Error(`WebDriver cannot resolve target for verb "${verb}"`);
 
       if (verb === 'click') {

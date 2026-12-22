@@ -5,10 +5,23 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES, findSemanticTarget } from '@spatial-check/stateflow/driver';
+import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES, findSemanticTarget, pointOutside, waitForSemanticTarget } from '@spatial-check/stateflow/driver';
 import { iosTreeToSpatial } from './wda-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
+
+/** Start and end of the finger, as shares of the screen. It moves against the direction of scrolling. */
+const SCROLL_DRAGS = {
+  down: [0.5, 0.75, 0.5, 0.3],
+  up: [0.5, 0.3, 0.5, 0.75],
+  right: [0.8, 0.5, 0.2, 0.5],
+  left: [0.2, 0.5, 0.8, 0.5],
+};
+const MAX_SCROLLS = 20;
+const KEYS = {
+  Escape: '\u001b', Enter: '\n', Backspace: '\b', Tab: '\t', Space: ' ',
+  ArrowUp: '\uF700', ArrowDown: '\uF701', ArrowLeft: '\uF702', ArrowRight: '\uF703',
+};
 
 export function createIosDriver(options = {}) {
   const wdaUrl = (options.wdaUrl || 'http://127.0.0.1:8100').replace(/\/+$/, '');
@@ -35,6 +48,7 @@ export function createIosDriver(options = {}) {
       return stdout;
     });
 
+  const actionTimeoutMs = options.actionTimeoutMs ?? 10000;
   let sessionId = options.sessionId || null;
 
   const geometryTier = swiftHookUrl ? 'tier2-full-layout' : 'tier1-bounds';
@@ -58,13 +72,49 @@ export function createIosDriver(options = {}) {
   }
 
   async function fetchTree() {
-    if (swiftHookUrl) {
-      const data = await httpRequest(`${swiftHookUrl}/spatial-tree`);
-      return iosTreeToSpatial(data, { bundleId, screenWidthPt: options.screenWidthPt, screenHeightPt: options.screenHeightPt });
-    }
-    const sid = await ensureSession();
-    const data = await httpRequest(`${wdaUrl}/session/${sid}/source?format=json`);
+    const url = swiftHookUrl ? `${swiftHookUrl}/spatial-tree` : `${wdaUrl}/session/${await ensureSession()}/source?format=json`;
+    const data = await httpRequest(url);
+    // An empty screen would satisfy every `not see`.
+    const root = data?.value || data;
+    if (!root?.rect && !root?.frame) throw new Error('no UI tree: the app is not running or has no window');
     return iosTreeToSpatial(data, { bundleId, screenWidthPt: options.screenWidthPt, screenHeightPt: options.screenHeightPt });
+  }
+
+  const waitForTarget = (target) => waitForSemanticTarget(async () => (await fetchTree()).semanticNodes, target, actionTimeoutMs);
+
+  async function typeKeys(text) {
+    const sid = await ensureSession();
+    await httpRequest(`${wdaUrl}/session/${sid}/wda/keys`, { method: 'POST', body: { value: [...text] } });
+  }
+
+  async function drag(fromX, fromY, toX, toY, duration) {
+    const sid = await ensureSession();
+    const [x1, y1, x2, y2] = [fromX, fromY, toX, toY].map(Math.round);
+    await httpRequest(`${wdaUrl}/session/${sid}/wda/dragfromtoforduration`, { method: 'POST', body: { fromX: x1, fromY: y1, toX: x2, toY: y2, duration } });
+  }
+
+  async function scroll(direction, { snapshot: { viewportWidthPx: w, viewportHeightPx: h } }) {
+    const [x1, y1, x2, y2] = SCROLL_DRAGS[direction];
+    await drag(x1 * w, y1 * h, x2 * w, y2 * h, 0.25);
+  }
+
+  /** Scroll down to the end, then up to the start, until the target is on screen. */
+  async function scrollTo(target) {
+    for (const direction of ['down', 'up']) {
+      let seen = null;
+      for (let i = 0; i < MAX_SCROLLS; i++) {
+        const tree = await fetchTree();
+        const { viewportHeightPx: h, nodes } = tree.snapshot;
+        // The tree also holds what is scrolled out of view.
+        const node = findSemanticTarget(tree.semanticNodes, target);
+        if (node && node.rectPt.y >= 0 && node.rectPt.y + node.rectPt.h <= h) return;
+        const current = JSON.stringify(nodes);
+        if (current === seen) break;
+        seen = current;
+        await scroll(direction, tree);
+      }
+    }
+    throw new Error(`could not scroll to ${JSON.stringify(target)}`);
   }
 
   async function tapPoint(x, y) {
@@ -80,7 +130,7 @@ export function createIosDriver(options = {}) {
     },
 
     async stop() {
-      if (sessionId && !options.sessionId && !swiftHookUrl) {
+      if (sessionId && !options.sessionId) {
         await httpRequest(`${wdaUrl}/session/${sessionId}`, { method: 'DELETE' }).catch(() => {});
         sessionId = null;
       }
@@ -88,6 +138,8 @@ export function createIosDriver(options = {}) {
 
     async reset(deepLink) {
       if (deepLink) {
+        // Opening a link in a running app would keep the menus and data of the previous run.
+        if (options.bundleId) await runSimctl(['terminate', udid, bundleId]).catch(() => {});
         await runSimctl(['openurl', udid, deepLink]);
       } else {
         await runSimctl(['terminate', udid, bundleId]).catch(() => {});
@@ -107,49 +159,36 @@ export function createIosDriver(options = {}) {
         if (typeof step.durationMs === 'number') {
           await new Promise((r) => setTimeout(r, step.durationMs));
         } else if (step.target) {
-          const deadline = Date.now() + 10000;
-          while (Date.now() < deadline) {
-            const { semanticNodes } = await fetchTree();
-            if (findSemanticTarget(semanticNodes, step.target)) return;
-            await new Promise((r) => setTimeout(r, 150));
-          }
-          throw new Error(`IosDriver timeout waiting for ${JSON.stringify(step.target)}`);
+          await waitForTarget(step.target);
         }
         return;
       }
 
       if (verb === 'press') {
-        const sid = await ensureSession();
-        const keyMap = { Escape: '\u001b', Enter: '\n', Backspace: '\b', Tab: '\t' };
-        const char = keyMap[step.key] || String(step.key || '');
-        await httpRequest(`${wdaUrl}/session/${sid}/wda/keys`, { method: 'POST', body: { value: [...char] } });
+        const key = KEYS[step.key] || String(step.key || '');
+        if ([...key].length !== 1) throw new Error(`IosDriver cannot press "${step.key}"`);
+        await typeKeys(key);
         return;
       }
 
       if (step.target && step.target.kind === 'outside') {
-        await tapPoint(4, 4);
+        const { x, y } = pointOutside((await fetchTree()).snapshot);
+        await tapPoint(x, y);
         return;
       }
 
       if (verb === 'scroll') {
-        const sid = await ensureSession();
-        await httpRequest(`${wdaUrl}/session/${sid}/wda/dragfromtoforduration`, {
-          method: 'POST',
-          body: {
-            fromX: 195,
-            fromY: step.direction === 'up' ? 220 : 620,
-            toX: 195,
-            toY: step.direction === 'up' ? 620 : 220,
-            duration: 0.25,
-          },
-        });
+        if (step.target) await scrollTo(step.target);
+        else await scroll(step.direction || 'down', await fetchTree());
         return;
       }
 
-      const { semanticNodes } = await fetchTree();
-      const targetNode = findSemanticTarget(semanticNodes, step.target);
-      if (!targetNode) {
-        throw new Error(`IosDriver could not find visible target ${JSON.stringify(step.target)}`);
+      let targetNode;
+      if (verb === 'swipe' && !step.target) {
+        const { snapshot } = await fetchTree();
+        targetNode = { rectPt: { x: 0, y: 0, w: snapshot.viewportWidthPx, h: snapshot.viewportHeightPx } };
+      } else {
+        targetNode = await waitForTarget(step.target);
       }
       const r = targetNode.rectPt;
       const cx = r.x + r.w / 2;
@@ -161,17 +200,15 @@ export function createIosDriver(options = {}) {
         const sid = await ensureSession();
         await httpRequest(`${wdaUrl}/session/${sid}/wda/doubleTap`, { method: 'POST', body: { x: Math.round(cx), y: Math.round(cy) } });
       } else if (verb === 'fill') {
-        await tapPoint(cx, cy);
-        const sid = await ensureSession();
-        await httpRequest(`${wdaUrl}/session/${sid}/wda/keys`, { method: 'POST', body: { value: [...String(step.value ?? '')] } });
+        // `fill` replaces what is there, as on the web. A tap past the text puts the cursor at its end.
+        const current = targetNode.value || '';
+        await tapPoint(current ? r.x + r.w * 0.9 : cx, cy);
+        const typed = '\b'.repeat([...current].length) + String(step.value ?? '');
+        if (typed) await typeKeys(typed);
       } else if (verb === 'swipe') {
-        const sid = await ensureSession();
         const dx = step.direction === 'left' ? -r.w * 0.4 : step.direction === 'right' ? r.w * 0.4 : 0;
         const dy = step.direction === 'up' ? -r.h * 0.4 : step.direction === 'down' ? r.h * 0.4 : 0;
-        await httpRequest(`${wdaUrl}/session/${sid}/wda/dragfromtoforduration`, {
-          method: 'POST',
-          body: { fromX: Math.round(cx), fromY: Math.round(cy), toX: Math.round(cx + dx), toY: Math.round(cy + dy), duration: 0.2 },
-        });
+        await drag(cx, cy, cx + dx, cy + dy, 0.2);
       } else {
         throw new Error(`Unsupported IosDriver verb "${verb}"`);
       }

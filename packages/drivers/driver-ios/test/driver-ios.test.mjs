@@ -153,4 +153,66 @@ state SheetOpen:
     assert.equal(capabilities.supportedAuditRules.includes('CONTAINER_CLIP'), true);
     for (const rule of ['BROKEN_WORD', 'GRID_ROW_CRUSH', 'SECTION_COLLAPSE', 'TEXT_OCCLUDED']) assert.equal(capabilities.supportedAuditRules.includes(rule), false, rule);
   });
+
+  // As WebDriverAgent sends it (dictionaryForElement in XCUIApplication+FBHelpers.m): short type names,
+  // booleans as strings, no isHittable.
+  const wda = (type, label, [x, y, width, height], extra = {}) => ({
+    type, rawIdentifier: null, name: label, value: null, label, rect: { x, y, width, height },
+    frame: `{{${x}, ${y}}, {${width}, ${height}}}`, isEnabled: '1', isVisible: '1', isAccessible: '1', isFocused: '0', ...extra,
+  });
+  const app = (...children) => ({ value: { ...wda('Application', 'Shop', [0, 0, 390, 844]), children }, sessionId: 's' });
+  const ios = (tree, options = {}) => {
+    const sent = [];
+    const driver = createIosDriver({
+      actionTimeoutMs: 50, sessionId: 's',
+      execSimctl: async (args) => { sent.push(args.join(' ')); return ''; },
+      httpRequest: async (url, { method, body } = {}) => {
+        if (/source|spatial-tree/.test(url)) return typeof tree === 'function' ? tree(sent) : tree;
+        sent.push(`${method} ${url.split('/s/').pop()} ${JSON.stringify(body)}`);
+        return {};
+      },
+      ...options,
+    });
+    return { driver, sent };
+  };
+
+  it('reads what WebDriverAgent really sends', () => {
+    const { snapshot, semanticNodes } = iosTreeToSpatial(app(
+      wda('Button', 'Pay', [16, 60, 10, 10]),
+      wda('Button', 'Off', [16, 90, 10, 10], { isEnabled: '0' }),
+      wda('StaticText', 'Error', [16, 120, 100, 20], { isVisible: '0' }),
+      wda('Other', null, [0, 200, 390, 100], { isVisible: '0', children: [wda('Switch', 'Wi-Fi', [16, 210, 60, 44], { value: '1' })] }),
+      wda('Other', null, [0, 0, 0, 0], { children: [wda('TextField', 'Email', [16, 300, 200, 44], { value: 'a@b.co' })] }),
+    ));
+    assert.deepEqual(semanticNodes.map((n) => [n.role, n.name, n.text]), [
+      [null, 'Shop', 'Shop'], ['button', 'Pay', 'Pay'], ['button', 'Off', 'Off'], ['switch', 'Wi-Fi', 'Wi-Fi'], ['textbox', 'Email', 'Email a@b.co'],
+    ]);
+    assert.deepEqual(audit([snapshot], { minTargetPx: 44 }).findings.map((f) => f.nodeId), ['Pay']);
+  });
+
+  it('fails without a UI tree, and does not call a scroll view clipped', async () => {
+    const { driver } = ios({}, { swiftHookUrl: 'http://127.0.0.1:8101' });
+    await assert.rejects(driver.observeSemantics(), /no UI tree/);
+    const scroll = { type: 'XCUIElementTypeScrollView', isScrollable: true, clipsToBounds: true, rect: { x: 0, y: 0, width: 390, height: 800 }, contentSize: { width: 390, height: 3000 } };
+    assert.deepEqual(audit([iosTreeToSpatial(scroll).snapshot]).findings, []);
+  });
+
+  it('replaces text on fill, presses only real keys, and clicks outside of dialogs', async () => {
+    const { driver, sent } = ios(app(wda('TextField', 'Name', [0, 100, 200, 40], { value: 'Anna' }), wda('Alert', 'Sure?', [40, 60, 310, 700])));
+    await driver.perform({ verb: 'fill', target: { text: 'Name' }, value: 'Ben' });
+    await driver.perform({ verb: 'press', key: 'ArrowDown' });
+    await assert.rejects(driver.perform({ verb: 'press', key: 'PageDown' }), /cannot press "PageDown"/);
+    await driver.perform({ verb: 'click', target: { kind: 'outside' } });
+    assert.deepEqual(sent.map((s) => s.slice(s.indexOf('{'))), [
+      '{"x":180,"y":120}', JSON.stringify({ value: ['\b', '\b', '\b', '\b', 'B', 'e', 'n'] }), JSON.stringify({ value: ['\uF701'] }), '{"x":12,"y":422}',
+    ]);
+  });
+
+  it('scrolls until the target is on screen, and stops the app before a deep link', async () => {
+    const { driver, sent } = ios((log) => app(wda('StaticText', 'Footer', [0, 2000 - 900 * log.filter((s) => s.includes('drag')).length, 390, 40])), { bundleId: 'com.shop' });
+    await driver.perform({ verb: 'scroll', target: { text: 'Footer' } });
+    assert.equal(sent.length, 2);
+    await driver.reset('shop://cart');
+    assert.deepEqual(sent.slice(2), ['terminate booted com.shop', 'openurl booted shop://cart']);
+  });
 });

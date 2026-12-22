@@ -91,12 +91,17 @@ export function macosAxToSpatial(axTree, meta = {}) {
     const axRole = item.AXRole || 'AXGroup';
     const role = MACOS_ROLES[axRole] || null;
     const isInteractive = MACOS_INTERACTIVE.has(axRole) && item.AXEnabled !== false;
-    if (w <= 0 && h <= 0 && !isInteractive) return 0;
+    if (w <= 0 && h <= 0 && !isInteractive) {
+      // An empty container can still hold visible controls.
+      const path = `${parentPath}${parentPath ? ' > ' : ''}${axRole.replace(/^AX/, '').toLowerCase()}:nth(${idx})`;
+      return (item.AXChildren || []).reduce((n, ch, i) => n + walk(ch, parentId, path, i, false, semanticParentId), 0);
+    }
 
     const id = makeId(item, parentPath, idx);
     const label = String(item.AXTitle || item.AXDescription || '').trim();
     const valStr = typeof item.AXValue === 'string' ? item.AXValue.trim() : '';
-    const text = (label || valStr).trim();
+    // A field shows its value, whatever its label.
+    const text = role === 'textbox' && label && valStr ? `${label} ${valStr}` : label || valStr;
     const isPopover = !isRoot && MACOS_POPOVERS.has(axRole);
     const isFloating = isPopover || Boolean(item.isFloating);
 
@@ -135,7 +140,7 @@ export function macosAxToSpatial(axTree, meta = {}) {
         id,
         parentId: semanticParentId,
         role,
-        name: label || item.AXIdentifier || text || id,
+        name: label || text, // not the identifier, which nobody can see
         label,
         text,
         visible: true,
@@ -162,6 +167,7 @@ export function macosAxToSpatial(axTree, meta = {}) {
       nodes,
     },
     semanticNodes,
+    origin: { x: originX, y: originY },
   };
 }
 
@@ -202,12 +208,16 @@ export function windowsUiaToSpatial(uiaTree, meta = {}) {
     const ctrl = String(item.ControlType || 'Custom').replace(/^ControlType\./, '');
     const role = ctrl in WIN_ROLES ? WIN_ROLES[ctrl] : null;
     const isInteractive = WIN_INTERACTIVE.has(ctrl) && item.IsEnabled !== false;
-    if (w <= 0 && h <= 0 && !isInteractive) return 0;
+    if (w <= 0 && h <= 0 && !isInteractive) {
+      // An empty container can still hold visible controls.
+      const path = `${parentPath}${parentPath ? ' > ' : ''}${ctrl.toLowerCase()}:nth(${idx})`;
+      return (item.Children || []).reduce((n, ch, i) => n + walk(ch, parentId, path, i, false, semanticParentId), 0);
+    }
 
     const id = makeId(item, parentPath, idx);
     const name = String(item.Name || '').trim();
     const valStr = typeof item.Value === 'string' ? item.Value.trim() : '';
-    const text = (name || valStr).trim();
+    const text = role === 'textbox' && name && valStr ? `${name} ${valStr}` : name || valStr;
     const isPopover = !isRoot && (WIN_POPOVERS.has(ctrl) || Boolean(item.IsDialog));
     const isFloating = isPopover || Boolean(item.isFloating);
 
@@ -246,7 +256,7 @@ export function windowsUiaToSpatial(uiaTree, meta = {}) {
         id,
         parentId: semanticParentId,
         role: node.role,
-        name: name || item.AutomationId || id,
+        name: name || text,
         label: name,
         text,
         visible: true,
@@ -273,5 +283,6 @@ export function windowsUiaToSpatial(uiaTree, meta = {}) {
       nodes,
     },
     semanticNodes,
+    origin: { x: originX, y: originY },
   };
 }

@@ -22,6 +22,7 @@ function nodeMatchesRole(node, expectedRole) {
   if (want === 'textbox' && (role === 'searchbox' || role === 'spinbutton')) return true;
   if (want === 'input' && ['textbox', 'searchbox', 'spinbutton', 'combobox'].includes(role)) return true;
   if (want === 'text' && !role) return true;
+  if (want === 'checkbox' && role === 'switch') return true;
   if (want === 'dialog' && (role === 'alertdialog' || role === 'dialog')) return true;
   return false;
 }
@@ -87,20 +88,52 @@ function targetIsVisible(target, visibleNodes) {
   return { matched: false, detail: `unsupported target ${describeTarget(target)}` };
 }
 
-/** Best semantic node for an action target: exact text first, then text that contains it. */
+/** Best semantic node for an action target: exact text first, then text that contains it, then an exact id. */
 export function findSemanticTarget(semanticNodes, target) {
-  if (!target) return null;
-  if (target.role && target.name) {
-    return semanticNodes.find((n) => norm(n.role) === norm(target.role) && nodeMatchesText(n, target.name)) || null;
-  }
-  const needle = norm(target.text || target.raw);
+  const wanted = target?.name || target?.text || target?.raw;
+  const needle = norm(wanted);
   if (!needle) return null;
+  const candidates = semanticNodes.filter((n) => n.visible !== false && (!target.role || nodeMatchesRole(n, target.role)));
   const texts = (n) => [norm(n.name), norm(n.text)];
   return (
-    semanticNodes.find((n) => texts(n).includes(needle)) ||
-    semanticNodes.find((n) => texts(n).some((t) => t.includes(needle))) ||
+    candidates.find((n) => texts(n).includes(needle)) ||
+    candidates.find((n) => texts(n).some((t) => t.includes(needle))) ||
+    candidates.find((n) => n.id === wanted) ||
     null
   );
+}
+
+const TARGET_POLL_MS = 150;
+
+/** Look for an action's target until it appears. `look` returns semantic nodes and may fail meanwhile. */
+export async function waitForSemanticTarget(look, target, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    let problem = '';
+    try {
+      const node = findSemanticTarget(await look(), target);
+      if (node) return node;
+    } catch (err) {
+      problem = ` (${err.message})`;
+    }
+    if (Date.now() >= deadline) throw new Error(`timeout waiting for ${describeTarget(target)}${problem}`);
+    await new Promise((resolve) => setTimeout(resolve, TARGET_POLL_MS));
+  }
+}
+
+/**
+ * A point for `click outside`: in no dialog or menu and, if possible, on no control either. Keeps away
+ * from the corners, where phones have a status bar and desktops a window title or system menu.
+ */
+export function pointOutside({ nodes, viewportWidthPx: width, viewportHeightPx: height }) {
+  const points = [[0.5, 0.1], [0.03, 0.5], [0.97, 0.5], [0.5, 0.93], [0.03, 0.12], [0.97, 0.12], [0.03, 0.9], [0.97, 0.9]].map(([x, y]) => ({ x: x * width, y: y * height }));
+  const isIn = ({ x, y }) => ({ rect }) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+  const popovers = nodes.filter((n) => n.isPopover);
+  const controls = nodes.filter((n) => n.isInteractive);
+  const outside = points.filter((p) => !popovers.some(isIn(p)));
+  const best = outside.find((p) => !controls.some(isIn(p))) || outside[0];
+  if (!best) throw new Error('nothing is outside the open dialog or menu');
+  return { x: Math.round(best.x), y: Math.round(best.y) };
 }
 
 export function evaluateSemanticAssertions(assertions = [], semanticNodes = []) {

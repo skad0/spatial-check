@@ -23,7 +23,7 @@ console.log(formatStateflowReport(result));
 
 ## The bridge
 
-The driver runs `<bridgeBin> '<json>'` for each command and reads JSON from its output. With `execBridge: async (command) => result` you can handle commands in JavaScript instead.
+The driver runs `<bridgeBin> '<json>'` for each command and reads JSON from its output. With `execBridge: async (command) => result` you can handle commands in JavaScript instead. All coordinates are screen coordinates.
 
 | `op` | Fields | Returns |
 |---|---|---|
@@ -59,6 +59,6 @@ Only bounding boxes are available, so `CONTAINER_CLIP`, `GRID_ROW_CRUSH`, `TEXT_
 | `platform` | this machine | `'macos'` or `'windows'` |
 | `bridgeBin` / `execBridge` | | One is required |
 | `height` | `800` | Window height |
-| `actionTimeoutMs` | `10000` | How long `wait "…"` waits |
+| `actionTimeoutMs` | `10000` | How long an action waits for its target |
 
 [MIT](https://github.com/skad0/spatial-check/blob/main/LICENSE)

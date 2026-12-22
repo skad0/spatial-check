@@ -2,15 +2,17 @@
 // Converts physical pixel bounds="[x1,y1][x2,y2]" into logical dp (equivalent to CSS px).
 
 const ROLE_PATTERNS = [
-  [/Button|ImageButton|FloatingActionButton/i, 'button'],
-  [/EditText|TextInputEditText|AutoCompleteTextView/i, 'textbox'],
-  [/CheckBox|Switch|ToggleButton/i, 'checkbox'],
+  // Before `Button`, which their names contain.
   [/RadioButton/i, 'radio'],
+  [/CheckBox|ToggleButton/i, 'checkbox'],
+  [/Switch/i, 'switch'],
+  [/Button/i, 'button'],
+  [/EditText|AutoCompleteTextView/i, 'textbox'],
   [/Spinner/i, 'combobox'],
-  [/TabLayout|TabWidget/i, 'tab'],
-  [/RecyclerView|ListView/i, 'list'],
-  [/AlertDialog|Dialog|BottomSheet/i, 'dialog'],
+  [/TabLayout|TabWidget/i, 'tablist'],
   [/PopupWindow|MenuPopup|DropDownListView/i, 'menu'],
+  [/RecyclerView|ListView/i, 'list'],
+  [/Dialog|BottomSheet/i, 'dialog'],
   [/TextView/i, 'text'],
   [/ImageView/i, 'img'],
 ];
@@ -19,6 +21,7 @@ const POPOVER_RE = /PopupWindow|Dialog|AlertDialog|MenuPopup|BottomSheet|Tooltip
 
 function unescapeXml(str) {
   return String(str ?? '')
+    .replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (_, hex, dec) => String.fromCodePoint(parseInt(hex || dec, hex ? 16 : 10)))
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, '<')
@@ -100,11 +103,15 @@ function shortClass(className) {
  */
 export function androidXmlToSpatial(xml, meta = {}) {
   const density = typeof meta.density === 'number' && meta.density > 0 ? meta.density : 1;
-  const screenWidthDp = Math.round((meta.screenWidthPx || 1080) / density);
-  const screenHeightDp = Math.round((meta.screenHeightPx || 2400) / density);
+  const roots = parseUiAutomatorXml(xml);
+  // `wm size` gives the size in portrait; bounds follow the rotation.
+  const isSideways = ['1', '3'].includes(roots.find((r) => r.tag === 'hierarchy')?.attrs.rotation);
+  const natural = [meta.screenWidthPx || 1080, meta.screenHeightPx || 2400];
+  const [screenWidthPx, screenHeightPx] = isSideways ? natural.reverse() : natural;
+  const screenWidthDp = Math.round(screenWidthPx / density);
+  const screenHeightDp = Math.round(screenHeightPx / density);
   const viewportId = meta.viewportId || `android-${screenWidthDp}dp`;
 
-  const roots = parseUiAutomatorXml(xml);
   const usedIds = new Map();
   const nodes = [];
   const semanticNodes = [];
@@ -133,11 +140,12 @@ export function androidXmlToSpatial(xml, meta = {}) {
     const parentCls = parentXmlNode.attrs.class || '';
     const isRowOrGrid = /RecyclerView|GridLayout|LinearLayout|Flexbox|Row/i.test(parentCls);
     if (!isRowOrGrid) return null;
-    const sameClassPeers = parentXmlNode.children.filter((c) => c.tag === 'node' && c.attrs.class === cls);
-    if (sameClassPeers.length >= 2 && xmlNode.children.length > 0) {
-      return `${parentId || 'root'}:${shortClass(cls)}`;
-    }
-    return null;
+    if (xmlNode.children.length === 0) return null;
+    // Items of different widths are different things, such as a thumbnail and its text.
+    const widthOf = (c) => parseAndroidBounds(c.attrs.bounds)?.w ?? 0;
+    const width = widthOf(xmlNode);
+    const alike = parentXmlNode.children.filter((c) => c.tag === 'node' && c.attrs.class === cls && Math.abs(widthOf(c) - width) <= width * 0.02 + 1);
+    return alike.length >= 2 ? `${parentId || 'root'}:${shortClass(cls)}~${widthOf(alike[0])}` : null;
   }
 
   function walk(xmlNode, parentId, parentXmlNode, parentPath, siblingIndex, semanticParentId = null) {
@@ -157,7 +165,10 @@ export function androidXmlToSpatial(xml, meta = {}) {
       attrs['long-clickable'] === 'true' ||
       /Button|EditText|CheckBox|Switch|Spinner/i.test(attrs.class || '');
 
-    if (parsed.w <= 0 && parsed.h <= 0 && !isInteractive) return 0;
+    if (parsed.w <= 0 && parsed.h <= 0 && !isInteractive) {
+      // An empty container can still hold visible views.
+      return xmlNode.children.reduce((n, ch, idx) => n + walk(ch, parentId, parentXmlNode, `${parentPath}${parentPath ? ' > ' : ''}${shortClass(attrs.class)}:nth(${siblingIndex})`, idx, semanticParentId), 0);
+    }
 
     const id = makeId(attrs, parentPath, siblingIndex);
     const cls = attrs.class || 'android.view.View';
@@ -170,7 +181,7 @@ export function androidXmlToSpatial(xml, meta = {}) {
     // Optional Tier-2 attributes if emitted by an in-app Compose/View debug hook
     const scrollWidth = attrs['scroll-width-dp'] ? Number(attrs['scroll-width-dp']) : parsed.w;
     const scrollHeight = attrs['scroll-height-dp'] ? Number(attrs['scroll-height-dp']) : parsed.h;
-    const clips = attrs['clips-children'] === 'true';
+    const clips = attrs['clips-children'] === 'true' && !scrolls; // a scrolling view shows the rest
 
     const spatialNode = {
       id,
@@ -209,7 +220,7 @@ export function androidXmlToSpatial(xml, meta = {}) {
         id,
         parentId: semanticParentId,
         role,
-        name: attrs['content-desc'] || text || id,
+        name: attrs['content-desc'] || text, // not the id, which nobody can see
         label: attrs['content-desc'] || text || '',
         text,
         visible: true,

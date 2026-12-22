@@ -251,3 +251,66 @@ flow bad_flow:
     assert.deepEqual(overridden.always.layoutRules, ['CONTAINER_CLIP']);
   });
 });
+
+describe('Specs that look right but would check nothing are rejected', () => {
+  const spec = (line, head = '') => `app T\n${head}state A (open "/"):\n  ${line}\nstate B:\n  see "x"\n`;
+  const REJECTED = [
+    ['a missing comma between items', 'not see menu ["Edit" "Delete"]', /Expected one quoted string/],
+    ['a missing comma after forbid', 'forbid "TODO" "FIXME"', /Expected one quoted string/],
+    ['empty text', 'not see ""', /must not be empty/],
+    ['an empty name', 'not see button " "', /must not be empty/],
+    ['outside as something to see', 'not see outside', /a place to click/],
+    ['an invalid pattern', 'forbid /(/', /Invalid pattern/],
+    ['an unknown flag', 'forbid /undefined/v', /Invalid forbidden text/],
+    ['unquoted forbidden text', 'forbid undefined|NaN', /Invalid forbidden text/],
+    ['two strings after click', '-> click "Save" "Now" => B', /Invalid target/],
+    ['a size in the wrong unit', 'tap >= 24pt', /Unrecognized invariant clause "tap >= 24pt"/],
+    ['forbid with nothing to forbid', 'forbid', /Unrecognized invariant clause/],
+    ['a malformed forbid before other clauses', 'forbid/a/, no-clip', /Unrecognized invariant clause/],
+    ['a rule named like an object member', 'layout: constructor', /Unknown layout rule/],
+  ];
+  for (const [name, line, message] of REJECTED) {
+    it(name, () => assert.throws(() => parseStateflow(spec(line)), message));
+  }
+
+  it('names declared twice, unless the first one is imported', () => {
+    for (const twice of ['setup S:\n  open "/a"\nsetup S:\n  open "/b"\n', 'alias a = click\nalias a = tap\n', 'flow f:\n  A\nflow f:\n  A\n']) {
+      assert.throws(() => parseStateflow(spec('see "x"', twice)), /Duplicate (?:setup|alias|flow) declaration/);
+    }
+    const ir = parseStateflow(spec('see "x"', 'import "c.ui"\nalias a = tap\n'), { resolveImport: () => ({ source: 'alias a = click\n' }) });
+    assert.deepEqual(ir.aliases.a.raw, 'tap');
+  });
+
+  it('graph mistakes: empty or unreachable flows, verbs that cannot be combined', () => {
+    const errors = (source) => parseStateflow(source).validation.errors.join('\n');
+    assert.match(errors(spec('see "x"', 'flow f:\n')), /Flow "f" lists no states/);
+    assert.match(errors(`${spec('-> click "x" => B')}flow f:\n  B\n`), /starts at "B", which is not an entry state/);
+    assert.match(errors(spec('-> click|press Enter => B')), /"press" must be separate/);
+    assert.match(errors(spec('-> use toString => B')), /undefined setup "toString"/);
+  });
+
+  it('accepts escaped backslashes, `#` in patterns and states named like object members', () => {
+    const { states, validation } = parseStateflow('app T\nstate constructor:\n  see "C:\\\\" # note\n  forbid /a/,/#[/]b/ # note\n');
+    assert.equal(validation.valid, true);
+    assert.deepEqual(states.constructor.assertions[0].target, { text: 'C:\\' });
+    assert.deepEqual(states.constructor.invariants.forbiddenText.map((f) => f.pattern), ['a', '#[/]b']);
+  });
+});
+
+describe('Aliases', () => {
+  const steps = (aliases, action) => {
+    const { transitions, validation } = parseStateflow(`app T\n${aliases}\nstate A:\n  -> ${action} => A\n`);
+    assert.deepEqual(validation.errors, []);
+    return transitions.map((t) => t.steps.map(({ kind: _kind, alias: _alias, ...step }) => step));
+  };
+  it('keep a duration or direction, and pass a target only to steps that take one', () => {
+    assert.deepEqual(steps('alias pause = wait 300ms', 'pause'), [[{ verbs: ['wait'], durationMs: 300 }]]);
+    assert.deepEqual(steps('alias up = scroll up', 'up'), [[{ verbs: ['scroll'], direction: 'up' }]]);
+    assert.deepEqual(steps('alias next = swipe left', 'next "Photos"'), [[{ verbs: ['swipe'], direction: 'left', target: { text: 'Photos' } }]]);
+    assert.deepEqual(steps('alias go = click then wait 300ms', 'go "X"'), [[{ verbs: ['click'], target: { text: 'X' } }, { verbs: ['wait'], durationMs: 300 }]]);
+  });
+  it('can refer to other aliases, but not to themselves', () => {
+    assert.deepEqual(steps('alias a = click|tap\nalias b = a', 'b "X"'), [[{ verbs: ['click', 'tap'], target: { text: 'X' } }]]);
+    assert.throws(() => steps('alias a = b\nalias b = a', 'a "X"'), /Circular alias/);
+  });
+});

@@ -204,6 +204,25 @@ describe('Stateflow Live Chromium E2E — Real .ui Specs Against Served HTML App
     }
   });
 
+  it('scrolls sideways without scrolling down, and swipes the page when no target is named', async () => {
+    const page = await (await launchChromium()).newPage({ viewport: { width: 400, height: 400 } });
+    try {
+      await page.setContent('<div style="width: 3000px; height: 3000px"></div><script>drags = []; for (const t of ["mousedown", "mouseup"]) addEventListener(t, (e) => drags.push(e.clientX))</script>');
+      const driver = createWebDriver({ page });
+      const position = () => page.evaluate(() => [scrollX, scrollY]);
+      await driver.perform({ verb: 'scroll', direction: 'right' });
+      assert.deepEqual(await position(), [300, 0]);
+      await driver.perform({ verb: 'scroll', direction: 'left' });
+      await driver.perform({ verb: 'scroll', direction: 'down' });
+      assert.deepEqual(await position(), [0, 400]);
+      await driver.perform({ verb: 'swipe', direction: 'left' });
+      const [from, to] = await page.evaluate(() => drags);
+      assert.ok(to < from, `${from} -> ${to}`);
+    } finally {
+      await page.context().browser().close();
+    }
+  });
+
   it('waits for async text and finite animations, and still fails when text never appears', async () => {
     const app = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html' });

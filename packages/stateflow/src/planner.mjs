@@ -224,6 +224,9 @@ export function planExplicit(ir, options = {}) {
     throw new Error(`Flow "${options.flowName}" not found in spec "${ir.app}"`);
   }
 
+  // Zero runs would pass without testing anything.
+  if (selected.length === 0) throw new Error(`Spec "${ir.app}" has no flows, which the "explicit" strategy needs`);
+
   const runs = [];
   for (const flow of selected) {
     if (!flow.states || flow.states.length === 0) continue;
@@ -272,24 +275,22 @@ export function planFuzz(ir, options = {}) {
   const adj = buildAdjacency(ir);
   const { entries, reachableStates, reachableTransitions } = computeReachable(ir, adj);
 
+  // Starting where no action leads on would use up no steps.
+  const starts = entries.filter((e) => (adj.get(e) || []).length > 0);
   const runs = [];
   let remaining = totalSteps;
 
   if (entries.length > 0 && reachableTransitions.length === 0) {
     runs.push({ name: 'fuzz-1', entryState: entries[0], transitions: [] });
   } else {
-    while (remaining > 0 && entries.length > 0) {
-      const entry = entries[Math.floor(rng() * entries.length)];
+    while (remaining > 0 && starts.length > 0) {
+      const entry = starts[Math.floor(rng() * starts.length)];
       let cur = entry;
       const transitions = [];
-      let stuck = false;
 
       while (remaining > 0) {
         const outgoing = adj.get(cur) || [];
-        if (outgoing.length === 0) {
-          stuck = true;
-          break;
-        }
+        if (outgoing.length === 0) break;
         const pick = outgoing[Math.floor(rng() * outgoing.length)];
         transitions.push(pick);
         cur = pick.to;
@@ -301,7 +302,6 @@ export function planFuzz(ir, options = {}) {
         entryState: entry,
         transitions,
       });
-      if (stuck && transitions.length === 0) break;
     }
   }
 

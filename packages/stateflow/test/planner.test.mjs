@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { parseStateflow, planAllPaths, planExplicit, planFuzz, planSmart, shrinkTrace } from '../src/index.mjs';
+import { parseStateflow, planAllPaths, planExecution, planExplicit, planFuzz, planSmart, shrinkTrace } from '../src/index.mjs';
 
 const STRONGLY_CONNECTED_SPEC = `
 app Checkout @ 1280, 390
@@ -124,5 +124,18 @@ describe('Graph Planners (smart, all-paths, explicit, fuzz + shrinking)', () => 
       shrunk.run.transitions.map((t) => `${t.from}->${t.to}`),
       ['Idle->DetailsOpen', 'DetailsOpen->DetailsAndMenu'],
     );
+  });
+});
+
+describe('Plans that would test nothing', () => {
+  it('explicit needs a flow', () => {
+    assert.throws(() => planExecution(parseStateflow('app T\nstate A:\n  see "x"\n'), { strategy: 'explicit' }), /has no flows/);
+  });
+  it('fuzz never starts where no action leads on', () => {
+    const ir = parseStateflow('app T\nstate End (open "/e"):\n  see "x"\nstate A (open "/a"):\n  -> click "x" => A\n');
+    for (let seed = 0; seed < 30; seed++) {
+      const { runs } = planExecution(ir, { strategy: 'fuzz', steps: 25, seed });
+      assert.equal(runs.reduce((sum, r) => sum + r.transitions.length, 0), 25, `seed ${seed}`);
+    }
   });
 });

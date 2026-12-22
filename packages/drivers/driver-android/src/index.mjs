@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES, findSemanticTarget } from '@spatial-check/stateflow/driver';
+import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES, findSemanticTarget, pointOutside, waitForSemanticTarget } from '@spatial-check/stateflow/driver';
 import { androidXmlToSpatial } from './xml-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -16,7 +16,24 @@ const ANDROID_KEYCODES = {
   Tab: 'KEYCODE_TAB',
   Backspace: 'KEYCODE_DEL',
   Home: 'KEYCODE_HOME',
+  End: 'KEYCODE_MOVE_END',
+  Delete: 'KEYCODE_FORWARD_DEL',
+  ArrowUp: 'KEYCODE_DPAD_UP',
+  ArrowDown: 'KEYCODE_DPAD_DOWN',
+  ArrowLeft: 'KEYCODE_DPAD_LEFT',
+  ArrowRight: 'KEYCODE_DPAD_RIGHT',
+  PageUp: 'KEYCODE_PAGE_UP',
+  PageDown: 'KEYCODE_PAGE_DOWN',
 };
+
+/** Start and end of the finger, as shares of the screen. It moves against the direction of scrolling. */
+const SCROLL_DRAGS = {
+  down: [0.5, 0.75, 0.5, 0.3],
+  up: [0.5, 0.3, 0.5, 0.75],
+  right: [0.8, 0.5, 0.2, 0.5],
+  left: [0.2, 0.5, 0.8, 0.5],
+};
+const MAX_SCROLLS = 20;
 
 function centerOf(rawBoundsPx) {
   return {
@@ -41,6 +58,7 @@ export function createAndroidDriver(options = {}) {
   const serial = options.serial || null;
   const packageName = options.packageName || 'com.example.app';
   const tier2HookUrl = options.tier2HookUrl || null;
+  const actionTimeoutMs = options.actionTimeoutMs ?? 10000;
   const execAdb =
     options.execAdb ||
     (async (adbArgs, extra = {}) => {
@@ -74,7 +92,46 @@ export function createAndroidDriver(options = {}) {
 
   async function dumpHierarchy() {
     const xml = tier2HookUrl ? await fetchHook(tier2HookUrl) : await runAdb(['exec-out', 'uiautomator', 'dump', '/dev/tty']);
-    return androidXmlToSpatial(xml, { density, screenWidthPx, screenHeightPx, packageName });
+    // UIAutomator reports trouble as text. An empty screen would satisfy every `not see`.
+    if (!/<hierarchy[\s>]/.test(xml)) throw new Error(`no UI dump: ${String(xml).trim().slice(0, 200) || 'empty output'}`);
+    const dump = androidXmlToSpatial(xml, { density, screenWidthPx, screenHeightPx, packageName });
+    if (dump.snapshot.nodes.length === 0) throw new Error('no UI dump: the screen has no views');
+    return dump;
+  }
+
+  const waitForTarget = (target) => waitForSemanticTarget(async () => (await dumpHierarchy()).semanticNodes, target, actionTimeoutMs);
+
+  /** Screen size as currently rotated. */
+  const screenOf = ({ snapshot }) => ({ w: snapshot.viewportWidthPx * density, h: snapshot.viewportHeightPx * density });
+
+  const swipe = (x1, y1, x2, y2, ms) => runAdb(['shell', 'input', 'swipe', ...[x1, y1, x2, y2].map((v) => String(Math.round(v))), String(ms)]);
+
+  async function scroll(direction, dump) {
+    const { w, h } = screenOf(dump);
+    const [x1, y1, x2, y2] = SCROLL_DRAGS[direction];
+    await swipe(x1 * w, y1 * h, x2 * w, y2 * h, 250);
+  }
+
+  /** Scroll down to the end, then up to the start, until the target is on screen. */
+  async function scrollTo(target) {
+    for (const direction of ['down', 'up']) {
+      let seen = null;
+      for (let i = 0; i < MAX_SCROLLS; i++) {
+        const dump = await dumpHierarchy();
+        if (findSemanticTarget(dump.semanticNodes, target)) return;
+        const current = JSON.stringify(dump.snapshot.nodes);
+        if (current === seen) break;
+        seen = current;
+        await scroll(direction, dump);
+      }
+    }
+    throw new Error(`could not scroll to ${JSON.stringify(target)}`);
+  }
+
+  /** Empty the focused field. `fill` replaces what is there, as on the web. */
+  async function clearField({ text }) {
+    const deletions = Array(Math.max(20, text.length)).fill('KEYCODE_DEL');
+    await runAdb(['shell', 'input', 'keyevent', 'KEYCODE_MOVE_END', ...deletions]);
   }
 
   return {
@@ -83,15 +140,10 @@ export function createAndroidDriver(options = {}) {
     async start() {
       if (!options.screenWidthPx || !options.density) {
         try {
-          const sizeOut = await runAdb(['shell', 'wm', 'size']);
-          const sm = effectiveValue(sizeOut, /(\d+)x(\d+)/);
-          if (sm) {
-            screenWidthPx = Number(sm[1]);
-            screenHeightPx = Number(sm[2]);
-          }
-          const densOut = await runAdb(['shell', 'wm', 'density']);
-          const dm = effectiveValue(densOut, /(\d+)/);
-          if (dm) density = Number(dm[1]) / 160;
+          const size = effectiveValue(await runAdb(['shell', 'wm', 'size']), /(\d+)x(\d+)/);
+          if (size && !options.screenWidthPx) [screenWidthPx, screenHeightPx] = [Number(size[1]), Number(size[2])];
+          const dpi = effectiveValue(await runAdb(['shell', 'wm', 'density']), /(\d+)/);
+          if (dpi && !options.density) density = Number(dpi[1]) / 160;
         } catch {
           // Keep defaults if wm query is unavailable
         }
@@ -102,6 +154,8 @@ export function createAndroidDriver(options = {}) {
 
     async reset(deepLinkOrUrl) {
       if (deepLinkOrUrl) {
+        // Opening a link in a running app would keep the menus and data of the previous run.
+        if (options.packageName) await runAdb(['shell', 'am', 'force-stop', packageName]);
         await runAdb(['shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', deepLinkOrUrl]);
       } else {
         await runAdb(['shell', 'am', 'force-stop', packageName]);
@@ -121,40 +175,36 @@ export function createAndroidDriver(options = {}) {
         if (typeof step.durationMs === 'number') {
           await new Promise((r) => setTimeout(r, step.durationMs));
         } else if (step.target) {
-          const deadline = Date.now() + 10000;
-          while (Date.now() < deadline) {
-            const { semanticNodes } = await dumpHierarchy();
-            if (findSemanticTarget(semanticNodes, step.target)) return;
-            await new Promise((r) => setTimeout(r, 150));
-          }
-          throw new Error(`AndroidDriver timeout waiting for ${JSON.stringify(step.target)}`);
+          await waitForTarget(step.target);
         }
         return;
       }
 
       if (verb === 'press') {
+        if (/.\+./.test(step.key)) throw new Error(`AndroidDriver cannot press the combination "${step.key}"`);
         const keycode = ANDROID_KEYCODES[step.key] || `KEYCODE_${String(step.key || '').toUpperCase()}`;
         await runAdb(['shell', 'input', 'keyevent', keycode]);
         return;
       }
 
       if (step.target && step.target.kind === 'outside') {
-        await runAdb(['shell', 'input', 'tap', '4', '4']);
+        const { x, y } = pointOutside((await dumpHierarchy()).snapshot);
+        await runAdb(['shell', 'input', 'tap', String(Math.round(x * density)), String(Math.round(y * density))]);
         return;
       }
 
       if (verb === 'scroll') {
-        const cx = Math.round(screenWidthPx / 2);
-        const yStart = step.direction === 'up' ? Math.round(screenHeightPx * 0.3) : Math.round(screenHeightPx * 0.75);
-        const yEnd = step.direction === 'up' ? Math.round(screenHeightPx * 0.75) : Math.round(screenHeightPx * 0.3);
-        await runAdb(['shell', 'input', 'swipe', String(cx), String(yStart), String(cx), String(yEnd), '250']);
+        if (step.target) await scrollTo(step.target);
+        else await scroll(step.direction || 'down', await dumpHierarchy());
         return;
       }
 
-      const { semanticNodes } = await dumpHierarchy();
-      const targetNode = findSemanticTarget(semanticNodes, step.target);
-      if (!targetNode) {
-        throw new Error(`AndroidDriver could not find visible target ${JSON.stringify(step.target)}`);
+      let targetNode;
+      if (verb === 'swipe' && !step.target) {
+        const { w, h } = screenOf(await dumpHierarchy());
+        targetNode = { rawBoundsPx: { x1: 0, y1: 0, x2: w, y2: h } };
+      } else {
+        targetNode = await waitForTarget(step.target);
       }
       const { x, y } = centerOf(targetNode.rawBoundsPx);
 
@@ -165,19 +215,19 @@ export function createAndroidDriver(options = {}) {
         await runAdb(['shell', 'input', 'tap', String(x), String(y)]);
       } else if (verb === 'fill') {
         await runAdb(['shell', 'input', 'tap', String(x), String(y)]);
+        await clearField(targetNode);
         const encoded = String(step.value ?? '').replace(/ /g, '%s');
-        await runAdb(['shell', 'input', 'text', encoded]);
+        if (encoded) await runAdb(['shell', 'input', 'text', encoded]);
       } else if (verb === 'clear') {
         await runAdb(['shell', 'input', 'tap', String(x), String(y)]);
-        await runAdb(['shell', 'input', 'keyevent', 'KEYCODE_MOVE_END']);
-        for (let i = 0; i < 20; i++) await runAdb(['shell', 'input', 'keyevent', 'KEYCODE_DEL']);
+        await clearField(targetNode);
       } else if (verb === 'swipe') {
         const b = targetNode.rawBoundsPx;
         const w = b.x2 - b.x1;
         const h = b.y2 - b.y1;
         const dx = step.direction === 'left' ? -Math.round(w * 0.4) : step.direction === 'right' ? Math.round(w * 0.4) : 0;
         const dy = step.direction === 'up' ? -Math.round(h * 0.4) : step.direction === 'down' ? Math.round(h * 0.4) : 0;
-        await runAdb(['shell', 'input', 'swipe', String(x), String(y), String(x + dx), String(y + dy), '220']);
+        await swipe(x, y, x + dx, y + dy, 220);
       } else {
         throw new Error(`Unsupported AndroidDriver verb "${verb}"`);
       }

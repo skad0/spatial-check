@@ -12,7 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Content cut off by a wrapper around the whole page is `HORIZONTAL_OVERFLOW` on the element itself. It used to be `CONTAINER_CLIP` on the wrapper, so check any `--fail-on`, `rules` or `expectedFindings` that name that rule.
 - Text placed on top of a picture or panel is no longer `UNINTENDED_OVERLAP`.
 - An unknown severity in `rules`, such as `{ PEER_ASYMMETRY: 'warn' }`, throws. Any text used to turn the rule on as an error.
+- **`.ui` specs:** mistakes that made a check pass without checking anything are now errors: a missing comma between strings, empty text, `see outside`, invalid or unquoted `forbid` patterns, names declared twice, flows without states or that start at a state without an entry, and `click|press Enter`. The `explicit` strategy fails when a spec has no flows.
+- **Native drivers:** `see` no longer matches identifiers such as Android resource ids, which are not visible; actions still accept an exact one. Opening a deep link stops the app first when you set `packageName` or `bundleId`. `fill` replaces the text in a field. Android and iOS switches have the role `switch`, which `checkbox` also matches.
 - **Rust crate:** `RuleFilter::Toggle` holds a `RuleSetting` instead of a `bool`, `FindingKind` has three new kinds, and `SpatialNode`, `SpatialSnapshot`, `AuditOptions` and `DiffOptions` have new fields.
+
+### Fixed
+- **iOS driver:** it now reads what WebDriverAgent really sends. Elements had no role, hidden ones counted as visible and tap sizes were never checked.
+- **iOS debug bridge:** it answers only on the machine it runs on. It used to serve the screen's content to the network, so replace the copy in your app.
+- **Android driver:** a failed UI dump is a failed step instead of an empty screen that passes.
+- `base "shop://"` opens `shop://cart` instead of `shop:/cart`.
 
 ## [0.4.0] - 2026-12-22
 
