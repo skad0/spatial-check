@@ -112,14 +112,14 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 
 ### `always:` / `layout:` Rules (Single-State Geometry)
 - `strict` / `all` — enables all 6 core layout rules below.
-- `no-overflow` (`HORIZONTAL_OVERFLOW`), `no-overlap` (`UNINTENDED_OVERLAP`), `no-clip` (`CONTAINER_CLIP` *(Tier 2)*), `no-popover-clip` (`POPOVER_CLIP`), `symmetric-peers` (`PEER_ASYMMETRY`), `no-grid-crush` (`GRID_ROW_CRUSH` *(Tier 2)*).
+- `no-overflow` (`HORIZONTAL_OVERFLOW`), `no-overlap` (`UNINTENDED_OVERLAP`), `no-clip` (`CONTAINER_CLIP` *(Tier 2)*), `no-popover-clip` (`POPOVER_CLIP`), `symmetric-peers` (`PEER_ASYMMETRY`), `no-grid-crush` (`GRID_ROW_CRUSH` *(web only)*).
 - `tap >= 24px` (`TARGET_TOO_SMALL`) — minimum interactive hit-target size.
 - `forbid /regex/flags` or `forbid "literal"` (`FORBIDDEN_TEXT`) — catches leaked IDs or template tokens.
 
 ### `keep:` Rules (Transition `diff()`)
 - `alignment` (`ALIGNMENT_DRIFT`), `gaps` (`GAP_COLLAPSE`), `overlap` (`OVERLAP`), `clip` (`CONTAINER_CLIP`), `overflow` (`BREAKPOINT_OVERFLOW`), `peers` (`PEER_ASYMMETRY`), `grid` (`GRID_ROW_CRUSH`), or `all`.
 
-*(On `tier1-bounds` drivers like black-box Android/iOS/Desktop, Tier-2-only rules report `skipped` instead of false-passing.)*
+*(On `tier1-bounds` drivers like black-box Android/iOS/Desktop, Tier-2-only rules, including those named in `keep:`, report `skipped` instead of false-passing.)*
 
 ---
 

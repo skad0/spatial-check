@@ -130,4 +130,18 @@ state MenuOpen:
     assert.ok(adbCalls.some((c) => c[2] === 'tap' && c[3] === '204' && c[4] === '330'));
     assert.ok(adbCalls.some((c) => c[2] === 'keyevent' && c[3] === 'KEYCODE_ESCAPE'));
   });
+
+  it('fetches tier2HookUrl by itself and never claims rules it cannot evaluate', async (t) => {
+    const xml = '<hierarchy><node class="android.widget.FrameLayout" resource-id="card" bounds="[0,0][300,100]" clips-children="true"><node class="android.widget.TextView" text="Tall" bounds="[0,0][300,400]"/></node></hierarchy>';
+    t.mock.method(globalThis, 'fetch', async (url) => ({ ok: true, text: async () => (url === 'http://127.0.0.1:9000/tree' ? xml : '') }));
+    const driver = createAndroidDriver({
+      tier2HookUrl: 'http://127.0.0.1:9000/tree',
+      density: 1,
+      screenWidthPx: 300,
+      execAdb: async (args) => (args.includes('uiautomator') ? assert.fail('must use the hook, not the Tier 1 dump') : ''),
+    });
+    const result = await runStateflow('app T\nstate S:\n  see "Tall"\n  -> wait 1ms => K\nstate K:\n  see "Tall"\n  keep: clip, grid\n', driver);
+    assert.deepEqual(result.runs[0].steps[0].audit.findings.map((f) => f.kind), ['CONTAINER_CLIP']);
+    assert.deepEqual(result.runs[0].skippedRules.map((s) => s.rule).sort(), ['DIFF:GRID_ROW_CRUSH', 'GRID_ROW_CRUSH']);
+  });
 });

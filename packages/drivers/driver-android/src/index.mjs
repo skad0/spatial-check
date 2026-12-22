@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import { TIER1_AUDIT_RULES, TIER2_AUDIT_RULES } from '@spatial-check/stateflow/driver';
+import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES } from '@spatial-check/stateflow/driver';
 import { androidXmlToSpatial } from './xml-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -60,6 +60,14 @@ export function createAndroidDriver(options = {}) {
       return stdout;
     });
 
+  const fetchHook =
+    options.fetchHook ||
+    (async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Android Tier 2 hook HTTP ${res.status} on ${url}`);
+      return res.text();
+    });
+
   let screenWidthPx = options.screenWidthPx || 1080;
   let screenHeightPx = options.screenHeightPx || 2400;
   let density = options.density || 3; // 480dpi -> 3.0 -> 360dp x 800dp
@@ -71,15 +79,11 @@ export function createAndroidDriver(options = {}) {
     supportsHover: false,
     supportsTouchTap: true,
     geometryTier,
-    supportedAuditRules: geometryTier === 'tier2-full-layout' ? [...TIER2_AUDIT_RULES] : [...TIER1_AUDIT_RULES],
+    supportedAuditRules: geometryTier === 'tier2-full-layout' ? [...NATIVE_TIER2_AUDIT_RULES] : [...TIER1_AUDIT_RULES],
   };
 
   async function dumpHierarchy() {
-    if (tier2HookUrl && typeof options.fetchHook === 'function') {
-      const xml = await options.fetchHook(tier2HookUrl);
-      return androidXmlToSpatial(xml, { density, screenWidthPx, screenHeightPx, packageName });
-    }
-    const xml = await runAdb(['exec-out', 'uiautomator', 'dump', '/dev/tty']);
+    const xml = tier2HookUrl ? await fetchHook(tier2HookUrl) : await runAdb(['exec-out', 'uiautomator', 'dump', '/dev/tty']);
     return androidXmlToSpatial(xml, { density, screenWidthPx, screenHeightPx, packageName });
   }
 

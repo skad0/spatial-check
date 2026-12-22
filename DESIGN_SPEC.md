@@ -21,7 +21,7 @@ flowchart TD
 
 ## 2. Core Design Decisions (`D-001`–`D-008`)
 
-- **Platform-agnostic core + capability tiers (`D-001`):** Drivers declare `tier1-bounds` (bounds/hierarchy/semantics available everywhere) or `tier2-full-layout` (adds `overflow: hidden` scroll clipping & CSS Grid tracks). Unsupported Tier-2 rules report `skipped` explicitly instead of false-passing.
+- **Platform-agnostic core + capability tiers (`D-001`):** Drivers declare `tier1-bounds` (bounds/hierarchy/semantics available everywhere) or `tier2-full-layout` (adds `overflow: hidden` scroll clipping & CSS Grid tracks). Unsupported Tier-2 rules report `skipped` explicitly instead of false-passing. `GRID_ROW_CRUSH` needs CSS Grid tracks, so native Tier-2 drivers skip it.
 - **Dual human + AI agent ergonomics (`D-002`, `D-003`, `D-006`):** `.ui` specs stay PR-readable while compiling deterministically to JSON `StateGraphIR`, supporting one-line multi-trigger & alias combos (`click|tap`, `press Escape | click outside`, `alias confirm = click | tap | press Enter`) and companion `hooks` (`do fn()`).
 - **Graph planners (`D-004`):** `smart` (default) achieves 100% reachable state & transition-variant coverage while following live return edges to minimize app resets; `all-paths` enumerates cycle-free paths; `explicit` runs named `flow` blocks; `fuzz` runs seeded Mulberry32 walks with prefix-binary-search + cycle-elimination shrinking (`shrinkTrace`).
 - **Dual fast oracle (`D-005`):** Every reached state runs geometry invariants (`spatial-check`) + semantic visibility assertions (`see` / `not see`) + optional transition `diff()`. Screenshots are captured **only on failure**, `capture screenshot`, or `--screenshots`.

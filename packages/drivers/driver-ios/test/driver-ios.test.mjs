@@ -147,4 +147,10 @@ state SheetOpen:
     assert.ok(simctlLog.some((a) => a[0] === 'openurl' && a[2] === 'shop://checkout'));
     assert.ok(httpLog.some((h) => h.url.includes('/wda/tap') && h.body.x === 76 && h.body.y === 134));
   });
+
+  it('declares CONTAINER_CLIP but not GRID_ROW_CRUSH with the Swift bridge', () => {
+    const { capabilities } = createIosDriver({ swiftHookUrl: 'http://127.0.0.1:8101' });
+    assert.equal(capabilities.supportedAuditRules.includes('CONTAINER_CLIP'), true);
+    assert.equal(capabilities.supportedAuditRules.includes('GRID_ROW_CRUSH'), false);
+  });
 });

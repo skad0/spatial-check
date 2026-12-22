@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { audit, diff, saveRecording } from '@spatial-check/core';
-import { filterRulesByCapabilities, resolveVerbForDriver, validateDriverCapabilities } from './driver.mjs';
+import { filterDiffRulesByCapabilities, filterRulesByCapabilities, resolveVerbForDriver, validateDriverCapabilities } from './driver.mjs';
 import { parseStateflow } from './parser.mjs';
 import { planExecution, shrinkTrace } from './planner.mjs';
 import { evaluateSemanticAssertions } from './semantics.mjs';
@@ -110,13 +110,15 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     const semNodes = await driver.observeSemantics();
     const semanticResult = evaluateSemanticAssertions(stateDef.assertions, semNodes);
     const snapshots = await driver.observeGeometry(viewports);
-    const { auditOpts, skippedRules } = buildAuditOptionsForState(ir, stateDef, capabilities);
+    const { auditOpts, skippedRules: skippedAuditRules } = buildAuditOptionsForState(ir, stateDef, capabilities);
+    const keep = filterDiffRulesByCapabilities(stateDef.diffRules, capabilities);
+    const skippedRules = [...skippedAuditRules, ...keep.skippedRules];
     for (const sk of skippedRules) allSkippedRules.set(sk.rule, sk.reason);
 
     const auditReport = audit(snapshots, auditOpts);
     const diffReport =
-      viaTransition && prevSnapshots && stateDef.diffRules && stateDef.diffRules.length > 0
-        ? diff(prevSnapshots, snapshots, { rules: stateDef.diffRules })
+      viaTransition && prevSnapshots && keep.activeRules.length > 0
+        ? diff(prevSnapshots, snapshots, { rules: keep.activeRules })
         : null;
 
     const ok = semanticResult.ok && auditReport.ok && (!diffReport || diffReport.ok);
@@ -148,7 +150,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
         name: `${run.name}:${stateDef.name}`,
         snapshots,
         rules: auditOpts,
-        ...(diffReport ? { diffFromPrev: true, diffRules: stateDef.diffRules } : {}),
+        ...(diffReport ? { diffFromPrev: true, diffRules: keep.activeRules } : {}),
         failures: semanticResult.failures,
       });
     }

@@ -9,7 +9,7 @@ Maps `XCUIElementSnapshot` JSON (already in logical points `pt`) or enriched `UI
 - **Default (`tier1-bounds`, black-box via WebDriverAgent):**
   Checks `HORIZONTAL_OVERFLOW`, `UNINTENDED_OVERLAP`, `POPOVER_CLIP`, `PEER_ASYMMETRY`, `TARGET_TOO_SMALL`, `FORBIDDEN_TEXT`, and transition `diff()` regressions. Tier-2-only rules report `skipped`.
 - **With bundled Swift debug bridge (`tier2-full-layout`):**
-  Drop `swift/StateflowDebugBridge.swift` into your `#if DEBUG` iOS target and pass `swiftHookUrl: 'http://127.0.0.1:8101'` to enable exact `UILabel.sizeThatFits()` truncation, `clipsToBounds`, and `UIScrollView.contentSize` (`CONTAINER_CLIP`) checks in `< 5 ms`.
+  Drop `swift/StateflowDebugBridge.swift` into your `#if DEBUG` iOS target and pass `swiftHookUrl: 'http://127.0.0.1:8101'` to enable exact `UILabel.sizeThatFits()` truncation, `clipsToBounds`, and `UIScrollView.contentSize` (`CONTAINER_CLIP`) checks in `< 5 ms`. `GRID_ROW_CRUSH` applies to CSS Grid only and is always `skipped`.
 
 ## Use With Stateflow OR Standalone With `@spatial-check/core`
 

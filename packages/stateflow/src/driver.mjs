@@ -15,6 +15,11 @@ export const TIER2_AUDIT_RULES = Object.freeze([
   'GRID_ROW_CRUSH',
 ]);
 
+/** Tier 2 without CSS Grid: native toolkits have no fixed row tracks for GRID_ROW_CRUSH to compare. */
+export const NATIVE_TIER2_AUDIT_RULES = Object.freeze(TIER2_AUDIT_RULES.filter((rule) => rule !== 'GRID_ROW_CRUSH'));
+
+const TIER2_ONLY_RULES = new Set(TIER2_AUDIT_RULES.filter((rule) => !TIER1_AUDIT_RULES.includes(rule)));
+
 const REQUIRED_METHODS = ['start', 'stop', 'reset', 'perform', 'observeSemantics', 'observeGeometry', 'screenshot'];
 
 export function validateDriverCapabilities(driver) {
@@ -60,6 +65,18 @@ export function filterRulesByCapabilities(requestedRules, capabilities) {
     }
   }
   return { activeRules, skippedRules };
+}
+
+/** Same partition for `keep:` rules, where only the Tier 2 kinds depend on the driver. */
+export function filterDiffRulesByCapabilities(diffRules, capabilities) {
+  const supported = new Set(capabilities.supportedAuditRules || TIER2_AUDIT_RULES);
+  const isActive = (rule) => !TIER2_ONLY_RULES.has(rule) || supported.has(rule);
+  return {
+    activeRules: (diffRules || []).filter(isActive),
+    skippedRules: (diffRules || [])
+      .filter((rule) => !isActive(rule))
+      .map((rule) => ({ rule: `DIFF:${rule}`, reason: `unsupported by driver tier "${capabilities.geometryTier}" (${capabilities.platform})` })),
+  };
 }
 
 /**
