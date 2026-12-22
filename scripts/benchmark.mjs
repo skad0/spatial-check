@@ -27,6 +27,9 @@ const SITES = [
   'https://www.rust-lang.org/',
   'https://www.smashingmagazine.com/',
   'https://www.nasa.gov/',
+  // Clip the whole page with a wrapper.
+  'https://webflow.com/',
+  'https://linear.app/',
 ];
 const VIEWPORTS = [1280, 390];
 const PARALLEL = 4;

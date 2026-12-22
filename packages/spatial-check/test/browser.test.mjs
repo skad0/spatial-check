@@ -261,6 +261,41 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     }
   });
 
+  it('looks through a wrapper that clips the whole page', async () => {
+    const buy = '<main><button id="buy" style="display: block; width: 140px; height: 44px; margin-left: 330px">Buy now</button></main>';
+    const slides = '<div style="display: flex; width: 900px"><p style="width: 450px">One</p><p style="width: 450px">Two</p></div>';
+    const filler = '<p>Text that fits</p>';
+    const named = ['HORIZONTAL_OVERFLOW #buy 80'];
+    const cases = [
+      ['no wrapper', `<div>${buy}</div>`, named],
+      ['clip', `<div style="overflow-x: clip">${buy}</div>`, named],
+      ['hidden, nested in app roots, beside a script and a fixed bar', `<div id="root"><div style="display: contents"><div style="overflow: hidden">${buy}</div></div></div><script></script><i style="position: fixed; top: 0">x</i>`, named],
+      ['nowrap text sticking out', '<div style="overflow-x: hidden"><p id="t" style="white-space: nowrap"><b style="display: inline-block; width: 420px">x</b>yy</p></div>', /^HORIZONTAL_OVERFLOW #t [34]\d/],
+      ['carousel', `<div style="overflow-x: hidden">${filler}<section style="overflow: hidden; width: 100%"><div style="width: 100%; overflow-x: auto">${slides}</div></section></div>`, []],
+      ['clipping section among others', `${filler}<section id="s" style="overflow: hidden">${buy}</section>`, ['CONTAINER_CLIP #s 80']],
+      ['narrow clipping box', `<div id="s" style="overflow: hidden; width: 300px"><button style="width: 340px">x</button></div>`, ['CONTAINER_CLIP #s 40']],
+      ['drawer parked on the right', `<div style="overflow-x: hidden; position: relative; height: 300px">${filler}<aside style="position: absolute; top: 0; left: 100%; width: 280px"><a href="#">Menu</a></aside></div>`, []],
+      ['slider that only the wrapper clips', `<div style="overflow-x: hidden">${filler}<div style="transform: translate3d(0, 0, 0)">${slides}</div></div>`, []],
+      ['row that does not wrap', `<div style="overflow-x: hidden"><div id="r" style="display: flex"><p id="a" style="flex: 0 0 300px">A</p><p id="b" style="flex: 0 0 300px; text-align: right">B</p></div></div>`, ['HORIZONTAL_OVERFLOW #b 210']],
+      ['half-open drawer', `<div style="overflow-x: hidden; position: relative; height: 300px">${filler}<aside id="d" style="position: absolute; top: 0; left: 300px; width: 280px; text-align: right">Menu</aside></div>`, ['HORIZONTAL_OVERFLOW #d 190']],
+      ['decorative shape', `<div style="overflow-x: hidden; position: relative; height: 300px">${filler}<i style="position: absolute; top: 0; right: -120px; width: 300px; height: 300px; background: pink"></i></div>`, []],
+      ['cut off vertically', '<div id="w" style="overflow: hidden; height: 50px"><p style="height: 90px">x</p></div>', ['CONTAINER_CLIP #w 0']],
+    ];
+    for (const [name, html, expected] of cases) {
+      await page.setContent(`<style>* { margin: 0; padding: 0 }</style>${html}`);
+      const { findings } = audit(await capture(page, { viewports: [390] }));
+      const actual = findings.map((f) => `${f.kind} ${f.nodeId} ${Math.round(f.metrics.overflowRightPx ?? f.metrics.clipXPx)}`);
+      if (expected instanceof RegExp) assert.ok(actual.length === 1 && expected.test(actual[0]), `${name}: ${actual}`);
+      else assert.deepEqual(actual, expected, name);
+    }
+
+    const at = async (margin) => {
+      await page.setContent(`<style>* { margin: 0 }</style><div style="overflow-x: clip"><button id="buy" style="width: 140px; margin-left: ${margin}px">Buy</button></div>`);
+      return capture(page, { viewports: [390] });
+    };
+    assert.deepEqual(diff(await at(20), await at(330)).findings.map((f) => `${f.kind} ${f.nodeId}`), ['BREAKPOINT_OVERFLOW #buy']);
+  });
+
   it('names elements by the attributes the caller prefers', async () => {
     const html = '<div id="card" style="width: 600px"><div data-testid="buttonContent" id="signup-button" data-component-id="cta" style="width: 900px; height: 40px">Join</div></div>';
     const names = async (body, options) => {

@@ -332,6 +332,33 @@ export function captureDomSnapshot(options = {}) {
     return intersect(intersect(own, area || UNBOUNDED) || NOTHING, shape || UNBOUNDED) || NOTHING;
   };
 
+  /**
+   * The box around the whole page that cuts off what is too wide, as in `body > #root > .page`. Such a
+   * box hides sideways scrolling rather than containing something, so its contents still have to fit.
+   */
+  const findPageWrapper = () => {
+    const flowOf = (el) => Array.from(el.children || []).flatMap((ch) => {
+      if (SKIP.has(ch.tagName)) return [];
+      const cs = window.getComputedStyle(ch);
+      if (cs.display === 'contents') return flowOf(ch);
+      if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') return [];
+      const r = ch.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? [{ el: ch, cs, r }] : [];
+    });
+    for (let flow = flowOf(document.body); flow.length === 1; flow = flowOf(flow[0].el)) {
+      const [{ el, cs, r }] = flow;
+      if (r.left > 1 || r.right < vpW - 1) return null;
+      if (cs.overflowX === 'hidden' || cs.overflowX === 'clip') return el;
+      if (cs.overflowX !== 'visible') return null;
+    }
+    return null;
+  };
+  const pageWrapper = root === document.body && root ? findPageWrapper() : null;
+
+  /** Placed or moved by a transform, like the track of a slider. */
+  const isTransformed = (cs) =>
+    [cs.transform, cs.translate].some((v) => v && v !== 'none') || /\btransform\b/.test(cs.willChange || '');
+
   const clipIntentOf = (cs) => {
     if (cs.clipPath && cs.clipPath !== 'none') return 'both';
     const clamps = Boolean(cs.webkitLineClamp) && cs.webkitLineClamp !== 'none';
@@ -415,7 +442,7 @@ export function captureDomSnapshot(options = {}) {
       concealed: Boolean(context.concealed) || isVisuallyHidden(cs, r),
       // Contents of a fixed box do not scroll with the page either.
       anchored: Boolean(context.anchored) || cs.position === 'fixed',
-      clip: clipFor(cs, r, context.clip),
+      clip: el === pageWrapper ? context.clip : clipFor(cs, r, context.clip),
     };
     const isOffscreen = win === window && box.w > 0 && box.h > 0 && (!isPopover || isDeclaredHidden) && isUnreachable(inherited.anchored, box);
 
@@ -436,6 +463,8 @@ export function captureDomSnapshot(options = {}) {
         (Boolean(cs.cssFloat) && cs.cssFloat !== 'none') ||
         cs.position === 'sticky' ||
         (cs.display === 'inline' && typeof el.getClientRects === 'function' && el.getClientRects().length > 1),
+      ...(el === pageWrapper ? { isPageWrapper: true } : {}),
+      ...(isTransformed(cs) ? { isTransformed: true } : {}),
       peerGroup: detectPeerGroup(el, parentEl, parentId, parentCs, win),
       gridRow, gridCol, gridRowTrackPx,
       textSnippet: '',

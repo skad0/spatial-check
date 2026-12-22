@@ -54,6 +54,8 @@ The JSON shared by the probe, both engines, the drivers and recordings. To check
 - `inkRect` is where the element paints content: its box for controls and media, the bounds of its visible text otherwise. Text can reach outside `rect`. Parts cut off by clipping ancestors or `clip-path` are excluded, and it is `null` when nothing is painted. Optional: without it, spilled content is not checked.
 - `clipIntent` (`"x"`, `"y"`, `"both"`) marks content cut on purpose by `text-overflow: ellipsis`, line clamping or `clip-path`; `CONTAINER_CLIP` skips that axis.
 - `allowsOverlap` marks floats, sticky elements and inline text wrapped over several lines, whose bounding boxes legitimately intersect siblings.
+- `isPageWrapper: true` marks a box that holds all in-flow content of `body`, spans the viewport and has `overflow-x: hidden` or `clip`. It is absent on every other element. Such a box does not contain its contents sideways: what passes the edge of the viewport is `HORIZONTAL_OVERFLOW`. `inkRect` is not cut at its sides.
+- `isTransformed: true` marks a box placed or moved by a CSS transform. It is absent on every other element.
 - `gridRowTrackPx` is set only when every row the item spans has a fixed authored size. `auto`, `fr` and `minmax()` rows grow with their content and cannot be crushed.
 - An automatic `peerGroup` holds in-flow items of a row or grid with the same tag, first class and width (within 2%). `data-spatial-peer-group` groups items regardless of width.
 

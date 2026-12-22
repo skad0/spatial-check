@@ -160,6 +160,12 @@ pub struct SpatialNode {
     /// The bounding box legitimately intersects siblings (float, sticky, wrapped inline text).
     #[serde(default)]
     pub allows_overlap: bool,
+    /// Wraps the whole page and cuts off what is too wide for the viewport.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_page_wrapper: bool,
+    /// Placed or moved by a CSS transform, like the track of a slider.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_transformed: bool,
     #[serde(default)]
     pub peer_group: Option<String>,
     #[serde(default)]
@@ -199,6 +205,8 @@ impl Default for SpatialNode {
             ink_rect: None,
             clip_intent: None,
             allows_overlap: false,
+            is_page_wrapper: false,
+            is_transformed: false,
             peer_group: None,
             grid_row: None,
             grid_col: None,

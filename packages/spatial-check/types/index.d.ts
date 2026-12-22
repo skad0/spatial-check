@@ -35,6 +35,10 @@ export interface SpatialNode {
   clipIntent?: 'x' | 'y' | 'both' | null;
   /** The bounding box legitimately intersects siblings: float, sticky, or wrapped inline text. */
   allowsOverlap?: boolean;
+  /** Wraps the whole page and cuts off what is too wide for the viewport. */
+  isPageWrapper?: boolean;
+  /** Placed or moved by a CSS transform, like the track of a slider. */
+  isTransformed?: boolean;
   peerGroup: string | null;
   gridRow: number | null;
   gridCol: number | null;

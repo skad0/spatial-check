@@ -267,6 +267,32 @@ export function detectContentSpills(snapshot, opts = {}) {
   return hits;
 }
 
+/**
+ * Elements inside the page wrapper with content past the edge of the viewport, in themselves or in
+ * what they hold. The wrapper cuts that content off. Decoration has no content; a floating box
+ * entirely off-screen is parked there, like a closed drawer; and sliders move their contents with
+ * a transform, often with only the page wrapper to clip them.
+ */
+function findCutByPageWrapper(nodes, byId, vpW, tolerancePx, isSkipped) {
+  const cut = new Set();
+  for (const n of nodes) {
+    const ink = n.inkRect;
+    if (!ink || ink.w <= 0 || ink.h <= 0 || isSkipped(n)) continue;
+    if (ink.x + ink.w - vpW <= tolerancePx && -ink.x <= tolerancePx) continue;
+    const chain = [];
+    let isParked = false;
+    let cur = n;
+    while (cur && !cur.isPageWrapper && chain.length < MAX_DEPTH) {
+      chain.push(cur.id);
+      if (cur.isTransformed) isParked = true;
+      if (cur.isFloating && cur.rect && (cur.rect.x >= vpW || cur.rect.x + cur.rect.w <= 0)) isParked = true;
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+    if (cur?.isPageWrapper && !isParked) for (const id of chain) cut.add(id);
+  }
+  return cut;
+}
+
 export function detectHorizontalOverflows(snapshot, opts = {}) {
   const tolerancePx = opts.tolerancePx ?? DEFAULT_AUDIT_OPTIONS.tolerancePx;
   const ignoreSet = opts.ignoreSet ?? null;
@@ -276,6 +302,9 @@ export function detectHorizontalOverflows(snapshot, opts = {}) {
   const vpW = snapshot.viewportWidthPx;
   const hits = [];
   if (!(vpW > 0)) return hits;
+  const cut = nodes.some((n) => n.isPageWrapper)
+    ? findCutByPageWrapper(nodes, byId, vpW, tolerancePx, (n) => isNodeIgnored(n, ignoreSet, ignoreSelectors))
+    : null;
 
   for (const n of nodes) {
     if (isNodeIgnored(n, ignoreSet, ignoreSelectors)) continue;
@@ -284,29 +313,34 @@ export function detectHorizontalOverflows(snapshot, opts = {}) {
 
     // Skip descendants whose horizontal overflow is contained by an overflow-x hidden/clip/auto/scroll ancestor.
     let containedByAncestor = false;
+    let isInPageWrapper = false;
     let curParent = n.parentId;
     let guard = 0;
     while (curParent && guard++ < 64) {
       const anc = byId.get(curParent);
       if (!anc) break;
-      if (isContainedAxis(anc.overflowX, anc.overflow)) {
+      if (anc.isPageWrapper) isInPageWrapper = true;
+      else if (isContainedAxis(anc.overflowX, anc.overflow)) {
         containedByAncestor = true;
         break;
       }
       curParent = anc.parentId;
     }
-    if (containedByAncestor) continue;
+    if (containedByAncestor || (isInPageWrapper && !cut.has(n.id))) continue;
 
-    const right = n.rect.x + n.rect.w;
+    // Nothing scrolls inside the wrapper, so text that sticks out of its element is lost as well.
+    const ink = isInPageWrapper && n.inkRect && n.inkRect.w > 0 && n.inkRect.h > 0 ? n.inkRect : n.rect;
+    const left = Math.min(n.rect.x, ink.x);
+    const right = Math.max(n.rect.x + n.rect.w, ink.x + ink.w);
     const overflowRightPx = right - vpW;
-    const overflowLeftPx = -n.rect.x;
+    const overflowLeftPx = -left;
     if (overflowRightPx > tolerancePx || overflowLeftPx > tolerancePx) {
       hits.push({
         node: n,
         overflowRightPx: roundPx(Math.max(0, overflowRightPx)),
         overflowLeftPx: roundPx(Math.max(0, overflowLeftPx)),
         nodeRightPx: roundPx(right),
-        nodeLeftPx: roundPx(n.rect.x),
+        nodeLeftPx: roundPx(left),
         viewportWidthPx: vpW,
       });
     }
@@ -402,7 +436,8 @@ export function detectContainerClips(snapshot, opts = {}) {
     if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
     // Ellipsis, line clamping and clip-path cut content on purpose.
-    const clipX = isClipAxis(n.overflowX, n.overflow) && n.clipIntent !== 'x' && n.clipIntent !== 'both';
+    // What the page wrapper cuts off sideways is HORIZONTAL_OVERFLOW's business.
+    const clipX = !n.isPageWrapper && isClipAxis(n.overflowX, n.overflow) && n.clipIntent !== 'x' && n.clipIntent !== 'both';
     const clipY = isClipAxis(n.overflowY, n.overflow) && n.clipIntent !== 'y' && n.clipIntent !== 'both';
     if (!clipX && !clipY) continue;
 

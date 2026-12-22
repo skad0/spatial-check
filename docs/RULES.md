@@ -21,11 +21,17 @@ Sizes are CSS pixels. Thresholds are options with the names shown; the defaults 
 
 These look like defects but are normal, so they are not reported:
 
-- **Overflow:** content inside a scrolling or clipping ancestor; skip links and closed drawers that sit entirely off-screen.
+- **Overflow:** content inside a scrolling or clipping ancestor, unless that ancestor [wraps the whole page](#page-wrappers); skip links and closed drawers that sit entirely off-screen.
 - **Overlap:** absolutely positioned, fixed and sticky elements; floats; inline text that wraps over several lines; lines set so tightly that their boxes touch.
 - **Clipping:** `text-overflow: ellipsis`, line clamping, `clip-path`, and visually hidden (`sr-only`) content.
 - **Grid rows:** `auto`, `fr` and `minmax()` rows, which grow with their content. Items placed on named lines are not checked.
 - **Peers:** items with different widths, such as a thumbnail beside its text.
+
+### Page wrappers
+
+Many sites put `overflow-x: hidden` or `clip` on a box around the whole page. That hides the sideways scrolling, but whatever is too wide is still cut off at the edge of the screen. It is reported as `HORIZONTAL_OVERFLOW` and names the element, as it would be without the wrapper. A page wrapper spans the viewport and holds everything on the page; a clipping section among others is an ordinary container.
+
+Decoration without text, controls or media may cross the edge, and so may floating boxes that are entirely off-screen and anything moved with `transform`, such as the slides of a carousel.
 
 ### Spilled content
 

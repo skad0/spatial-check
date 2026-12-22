@@ -228,6 +228,43 @@ pub(crate) fn content_spills<'a>(
     hits
 }
 
+/// Elements inside the page wrapper with content past the edge of the viewport, in themselves or in
+/// what they hold. Decoration has no content; a floating box entirely off-screen is parked there; and
+/// sliders move their contents with a transform.
+fn cut_by_page_wrapper<'a>(
+    snapshot: &'a SpatialSnapshot,
+    by_id: &HashMap<&'a str, &'a SpatialNode>,
+    limits: &Limits,
+) -> HashSet<&'a str> {
+    let viewport = snapshot.viewport_width_px;
+    let mut cut = HashSet::new();
+    for node in &snapshot.nodes {
+        let Some(ink) = node.ink_rect.filter(|r| r.w > 0.0 && r.h > 0.0) else {
+            continue;
+        };
+        let is_past = ink.right() - viewport > limits.tolerance_px || -ink.x > limits.tolerance_px;
+        if !is_past || limits.ignores(node) {
+            continue;
+        }
+        let mut chain = Vec::new();
+        let mut is_parked = false;
+        let mut is_wrapped = false;
+        for n in std::iter::once(node).chain(ancestors(node, by_id)).take(MAX_ANCESTOR_DEPTH + 1) {
+            if n.is_page_wrapper {
+                is_wrapped = true;
+                break;
+            }
+            is_parked |= n.is_transformed;
+            is_parked |= n.is_floating && (n.rect.x >= viewport || n.rect.right() <= 0.0);
+            chain.push(n.id.as_str());
+        }
+        if is_wrapped && !is_parked {
+            cut.extend(chain);
+        }
+    }
+    cut
+}
+
 pub(crate) fn horizontal_overflows<'a>(
     snapshot: &'a SpatialSnapshot,
     limits: &Limits,
@@ -237,23 +274,36 @@ pub(crate) fn horizontal_overflows<'a>(
         return Vec::new();
     }
     let by_id = index_by_id(snapshot);
+    let cut = if snapshot.nodes.iter().any(|n| n.is_page_wrapper) {
+        cut_by_page_wrapper(snapshot, &by_id, limits)
+    } else {
+        HashSet::new()
+    };
     let mut hits = Vec::new();
     for node in &snapshot.nodes {
         if limits.ignores(node) || node.is_popover || !has_area(node) {
             continue;
         }
-        if ancestors(node, &by_id).any(|a| a.clips_x() || a.scrolls_x()) {
+        if ancestors(node, &by_id).any(|a| !a.is_page_wrapper && (a.clips_x() || a.scrolls_x())) {
             continue;
         }
-        let right = node.rect.right() - viewport;
-        let left = -node.rect.x;
+        let is_wrapped = ancestors(node, &by_id).any(|a| a.is_page_wrapper);
+        if is_wrapped && !cut.contains(node.id.as_str()) {
+            continue;
+        }
+        // Nothing scrolls inside the wrapper, so text that sticks out of its element is lost as well.
+        let ink = node.ink_rect.filter(|r| is_wrapped && r.w > 0.0 && r.h > 0.0).unwrap_or(node.rect);
+        let node_left = node.rect.x.min(ink.x);
+        let node_right = node.rect.right().max(ink.right());
+        let right = node_right - viewport;
+        let left = -node_left;
         if right > limits.tolerance_px || left > limits.tolerance_px {
             hits.push(OverflowHit {
                 node,
                 right: round2(right.max(0.0)),
                 left: round2(left.max(0.0)),
-                node_right: round2(node.rect.right()),
-                node_left: round2(node.rect.x),
+                node_right: round2(node_right),
+                node_left: round2(node_left),
             });
         }
     }
@@ -335,7 +385,8 @@ pub(crate) fn container_clips<'a>(
     for node in &snapshot.nodes {
         // Ellipsis, line clamping and clip-path cut content on purpose.
         let intent = node.clip_intent.as_deref().unwrap_or("");
-        let clips_x = node.clips_x() && !matches!(intent, "x" | "both");
+        // What the page wrapper cuts off sideways is horizontal_overflows' business.
+        let clips_x = !node.is_page_wrapper && node.clips_x() && !matches!(intent, "x" | "both");
         let clips_y = node.clips_y() && !matches!(intent, "y" | "both");
         if limits.ignores(node) || !has_area(node) || !(clips_x || clips_y) {
             continue;
