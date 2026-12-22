@@ -12,7 +12,7 @@ npx spatial-check audit http://localhost:3000 --fail-on HORIZONTAL_OVERFLOW,POPO
 
 ## It misses something I can see
 
-Check the [list of limits](../README.md#what-it-does-not-catch). The usual causes are that the elements have different parents, are absolutely positioned, or carry a role the page does not declare. A `<div>` acting as a menu is only treated as one with `role="menu"` or `data-spatial-popover`.
+Check the [list of limits](../README.md#what-it-does-not-catch). The usual causes are that an element is absolutely positioned, or has a role the page does not declare. A `<div>` acting as a menu is only treated as one with `role="menu"` or `data-spatial-popover`.
 
 ## `see` fails but the element is there
 

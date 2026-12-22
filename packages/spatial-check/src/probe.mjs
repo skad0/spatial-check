@@ -145,6 +145,71 @@ export function captureDomSnapshot(options = {}) {
     return raw;
   };
 
+  const SOLID = 'button,input,select,textarea,img,video,canvas,svg,iframe,progress,meter,[role="button"]';
+
+  const intersect = (a, b) => {
+    const left = Math.max(a.left, b.left);
+    const top = Math.max(a.top, b.top);
+    const right = Math.min(a.right, b.right);
+    const bottom = Math.min(a.bottom, b.bottom);
+    return right > left && bottom > top ? { left, top, right, bottom } : null;
+  };
+
+  /** Text passed to a web component is painted, and may be clipped, inside its shadow tree. */
+  const slotClip = (text, host, win, clip) => {
+    const chain = [];
+    for (let p = text.assignedSlot; p && p !== host; p = p.parentElement) chain.unshift(p);
+    return chain.reduce((area, p) => {
+      const cs = win.getComputedStyle(p);
+      const box = p.getBoundingClientRect();
+      if (cs.display === 'contents') return area;
+      return isVisuallyHidden(cs, box) ? NOTHING : clipFor(cs, box, area);
+    }, clip);
+  };
+
+  /**
+   * Visible bounds of an element's text. With `deep`, includes text in descendants that were not
+   * captured as nodes of their own, but not what is hidden, out of flow, or clipped there.
+   */
+  const textRects = (el, win, deep, clip) => {
+    const rects = [];
+    for (const ch of el.childNodes || []) {
+      if (ch.nodeType === 3 && ch.nodeValue.trim()) {
+        const range = ch.ownerDocument.createRange();
+        range.selectNodeContents(ch);
+        const b = range.getBoundingClientRect();
+        const area = slotClip(ch, el, win, clip);
+        const visible = b.width > 0 && b.height > 0 ? intersect(b, area || UNBOUNDED) : null;
+        if (visible) rects.push(visible);
+      } else if (ch.nodeType === 1 && (deep || boxless.has(ch)) && !SKIP.has(ch.tagName)) {
+        const cs = win.getComputedStyle(ch);
+        const isOutOfFlow = cs.position === 'absolute' || cs.position === 'fixed';
+        if (isOutOfFlow || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+        const box = ch.getBoundingClientRect();
+        if (cs.display !== 'contents' && isVisuallyHidden(cs, box)) continue;
+        rects.push(...textRects(ch, win, deep, cs.display === 'contents' ? clip : clipFor(cs, box, clip)));
+      }
+    }
+    return rects;
+  };
+
+  /**
+   * Where an element paints content: its box for controls and media, its text otherwise. Text can
+   * reach outside the box. `clip` is the visible area left by clipping ancestors.
+   */
+  const inkBounds = (el, r, win, leaf, clip) => {
+    if (typeof document.createRange !== 'function') return null;
+    if (matches(el, SOLID)) return r.width > 0 && r.height > 0 ? intersect(r, clip || UNBOUNDED) : null;
+    const rects = textRects(el, win, leaf, clip);
+    if (rects.length === 0) return null;
+    return {
+      left: Math.min(...rects.map((b) => b.left)),
+      top: Math.min(...rects.map((b) => b.top)),
+      right: Math.max(...rects.map((b) => b.right)),
+      bottom: Math.max(...rects.map((b) => b.bottom)),
+    };
+  };
+
   const readText = (el, leaf) => {
     let raw = leaf ? (el.innerText || el.textContent || '') : '';
     if (!leaf) raw = directText(el);
@@ -223,6 +288,40 @@ export function captureDomSnapshot(options = {}) {
     const right = box.x + box.w;
     if (isAnchored) return right - scrollX <= 0 || box.x - scrollX >= vpW || box.y + box.h - scrollY <= 0 || box.y - scrollY >= vpH;
     return (isRtl ? box.x >= vpW : right <= 0) || box.y + box.h <= 0;
+  };
+
+  const UNBOUNDED = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+  const NOTHING = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** Bounds of `clip-path`: exact for `inset()`, the element's box for other shapes. */
+  const clipPathBounds = (cs, r) => {
+    if (!cs.clipPath || cs.clipPath === 'none') return null;
+    const [, args] = /^inset\(([^)]*)\)$/.exec(cs.clipPath) || [];
+    const sides = args ? args.split(' round ')[0].trim().split(/\s+/) : ['0px'];
+    if (!sides.every((v) => /^-?[\d.]+(?:px|%)$/.test(v))) return r;
+    const [top, right = top, bottom = top, left = right] = sides;
+    const px = (v, size) => (v.endsWith('%') ? (parseFloat(v) / 100) * size : parseFloat(v));
+    return {
+      left: r.left + px(left, r.width),
+      top: r.top + px(top, r.height),
+      right: r.right - px(right, r.width),
+      bottom: r.bottom - px(bottom, r.height),
+    };
+  };
+
+  /** Area in which an element's contents are visible, given the area it is itself visible in. */
+  const clipFor = (cs, r, outer) => {
+    // Out-of-flow boxes usually escape the ancestors that would clip them.
+    const area = cs.position === 'fixed' || cs.position === 'absolute' ? null : outer;
+    const clipsX = cs.overflowX && cs.overflowX !== 'visible';
+    const clipsY = cs.overflowY && cs.overflowY !== 'visible';
+    const shape = clipPathBounds(cs, r);
+    if (!clipsX && !clipsY && !shape) return area;
+    const own = {
+      ...UNBOUNDED,
+      ...(clipsX ? { left: r.left, right: r.right } : {}),
+      ...(clipsY ? { top: r.top, bottom: r.bottom } : {}),
+    };
+    return intersect(intersect(own, area || UNBOUNDED) || NOTHING, shape || UNBOUNDED) || NOTHING;
   };
 
   const clipIntentOf = (cs) => {
@@ -308,6 +407,7 @@ export function captureDomSnapshot(options = {}) {
       concealed: Boolean(context.concealed) || isVisuallyHidden(cs, r),
       // Contents of a fixed box do not scroll with the page either.
       anchored: Boolean(context.anchored) || cs.position === 'fixed',
+      clip: clipFor(cs, r, context.clip),
     };
     const isOffscreen = win === window && box.w > 0 && box.h > 0 && (!isPopover || isDeclaredHidden) && isUnreachable(inherited.anchored, box);
 
@@ -362,7 +462,10 @@ export function captureDomSnapshot(options = {}) {
             const iBodyRect = iDoc.body.getBoundingClientRect();
             const iframePath = `${id}::iframe`;
             for (const ch of Array.from(iDoc.body.children || [])) {
-              emitted += walk(ch, id, iDoc.body, iBodyCs, iBodyRect, iframePath, iOffsetX, iOffsetY, iWin, inherited);
+              emitted += walk(ch, id, iDoc.body, iBodyCs, iBodyRect, iframePath, iOffsetX, iOffsetY, iWin, {
+                ...inherited,
+                clip: { left: 0, top: 0, right: iWin.innerWidth, bottom: iWin.innerHeight },
+              });
             }
           }
         } catch {
@@ -378,6 +481,13 @@ export function captureDomSnapshot(options = {}) {
 
     node.isLeaf = emitted === 0;
     node.textSnippet = isStructural ? '' : readText(el, node.isLeaf);
+    const ink = node.ignored ? null : inkBounds(el, r, win, node.isLeaf, inherited.clip);
+    node.inkRect = ink && {
+      x: round(ink.left + offsetX + scrollX),
+      y: round(ink.top + offsetY + scrollY),
+      w: round(ink.right - ink.left),
+      h: round(ink.bottom - ink.top),
+    };
     node.label = (
       (typeof el.getAttribute === 'function' && el.getAttribute('aria-label')) ||
       node.textSnippet ||

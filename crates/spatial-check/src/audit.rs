@@ -10,7 +10,7 @@ use regex::Regex;
 use serde_json::json;
 
 use crate::detect::{
-    container_clips, grid_row_crushes, horizontal_overflows, peer_asymmetries, popover_clips,
+    container_clips, content_spills, grid_row_crushes, horizontal_overflows, peer_asymmetries, popover_clips,
     sibling_overlaps,
 };
 use crate::model::{
@@ -139,6 +139,24 @@ fn audit_snapshot(
                 Some(&h.b.id),
                 format!("{} overlaps sibling {} by {}x{}px", h.a.id, h.b.id, h.x, h.y),
                 json!({ "overlapXPx": h.x, "overlapYPx": h.y, "overlapAreaPx": h.area }),
+            ));
+        }
+        for h in content_spills(snapshot, &limits) {
+            out.push(finding(
+                FindingKind::UnintendedOverlap,
+                vp,
+                &h.a.id,
+                Some(&h.b.id),
+                format!(
+                    "Content of {} and {} overlaps by {}x{}px outside its container",
+                    h.a.id, h.b.id, h.x, h.y
+                ),
+                json!({
+                    "overlapXPx": h.x,
+                    "overlapYPx": h.y,
+                    "overlapAreaPx": h.area,
+                    "reason": "content-spill",
+                }),
             ));
         }
     }

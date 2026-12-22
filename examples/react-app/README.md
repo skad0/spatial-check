@@ -55,6 +55,7 @@ Add `?bug=` to the address to switch on a mistake that ships in real apps. The s
 | [`/?bug=mobile-overflow`](http://127.0.0.1:4173/?bug=mobile-overflow) | A desktop `min-width` on a phone | `HORIZONTAL_OVERFLOW` |
 | [`/?bug=popover-clip`](http://127.0.0.1:4173/?bug=popover-clip) | The bar cuts off its own menu | `POPOVER_CLIP` |
 | [`/?bug=card-overlap`](http://127.0.0.1:4173/?bug=card-overlap) | A card covers its neighbour | `UNINTENDED_OVERLAP` |
+| [`/invoices?bug=text-spill`](http://127.0.0.1:4173/invoices?bug=text-spill) | An invoice number runs into the customer's name, on phones | `UNINTENDED_OVERLAP` |
 | [`/invoices?bug=clipped-toolbar`](http://127.0.0.1:4173/invoices?bug=clipped-toolbar) | Filters are cut off instead of wrapping | `CONTAINER_CLIP` |
 | [`/?bug=crushed-row`](http://127.0.0.1:4173/?bug=crushed-row) | Long text in fixed-height rows, on phones | `GRID_ROW_CRUSH` |
 | [`/?bug=uneven-cards`](http://127.0.0.1:4173/?bug=uneven-cards) | One card grows taller than the rest | `PEER_ASYMMETRY` |

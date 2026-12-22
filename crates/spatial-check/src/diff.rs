@@ -11,7 +11,7 @@ use std::time::Instant;
 use serde_json::json;
 
 use crate::detect::{
-    Limits, container_clips, grid_row_crushes, horizontal_overflows, peer_asymmetries,
+    Limits, container_clips, content_spills, grid_row_crushes, horizontal_overflows, peer_asymmetries,
     popover_clips, sibling_overlaps,
 };
 use crate::matching::align_before;
@@ -83,6 +83,34 @@ fn diff_viewport(
                 Some(&h.b.id),
                 format!("New overlap between {} and {} ({}x{}px)", h.a.id, h.b.id, h.x, h.y),
                 json!({ "overlapXPx": h.x, "overlapYPx": h.y, "overlapAreaPx": h.area }),
+            ));
+        }
+    }
+
+    if on(FindingKind::Overlap) {
+        let known: HashSet<(&str, &str)> = content_spills(before, &limits)
+            .iter()
+            .map(|h| (h.a.id.as_str(), h.b.id.as_str()))
+            .collect();
+        for h in content_spills(after, &limits) {
+            if known.contains(&(h.a.id.as_str(), h.b.id.as_str())) {
+                continue;
+            }
+            out.push(finding(
+                FindingKind::Overlap,
+                vp,
+                &h.a.id,
+                Some(&h.b.id),
+                format!(
+                    "New overlap between content of {} and {} ({}x{}px)",
+                    h.a.id, h.b.id, h.x, h.y
+                ),
+                json!({
+                    "overlapXPx": h.x,
+                    "overlapYPx": h.y,
+                    "overlapAreaPx": h.area,
+                    "reason": "content-spill",
+                }),
             ));
         }
     }

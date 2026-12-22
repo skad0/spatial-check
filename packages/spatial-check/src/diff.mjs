@@ -4,6 +4,7 @@
 import {
   DEFAULT_AUDIT_OPTIONS,
   detectContainerClips,
+  detectContentSpills,
   detectGridRowCrushes,
   detectHorizontalOverflows,
   detectPeerAsymmetries,
@@ -131,6 +132,27 @@ export function diff(before, after, options = {}) {
             },
           });
         }
+      }
+    }
+
+    if (isRuleEnabled('OVERLAP', opts.rules)) {
+      const known = new Set(detectContentSpills(beforeSnap, checkOpts).map((h) => pairKey(h.a.id, h.b.id)));
+      for (const h of detectContentSpills(afterSnap, checkOpts)) {
+        if (known.has(pairKey(h.a.id, h.b.id))) continue;
+        findings.push({
+          kind: 'OVERLAP',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.a.id,
+          secondaryNodeId: h.b.id,
+          message: `New overlap between content of ${h.a.id} and ${h.b.id} (${h.overlapXPx}x${h.overlapYPx}px)`,
+          metrics: {
+            overlapXPx: h.overlapXPx,
+            overlapYPx: h.overlapYPx,
+            overlapAreaPx: h.overlapAreaPx,
+            reason: 'content-spill',
+          },
+        });
       }
     }
 

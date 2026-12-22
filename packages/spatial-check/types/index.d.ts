@@ -29,6 +29,8 @@ export interface SpatialNode {
   isPopover: boolean;
   isFloating: boolean;
   ignored: boolean;
+  /** Where the element paints its text, or its box for controls and media, after clipping. */
+  inkRect?: Rect | null;
   /** Axis on which content is cut on purpose: ellipsis (`x`), line clamp (`y`), clip-path (`both`). */
   clipIntent?: 'x' | 'y' | 'both' | null;
   /** The bounding box legitimately intersects siblings: float, sticky, or wrapped inline text. */

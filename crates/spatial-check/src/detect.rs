@@ -158,6 +158,76 @@ pub(crate) fn sibling_overlaps<'a>(
     hits
 }
 
+/// Glyphs do not fill their line: boxes of tightly set lines overlap by up to about a third.
+const SPILL_MIN_HEIGHT_RATIO: f64 = 0.35;
+
+/// Content that leaves its container and covers other content, whatever their parents.
+pub(crate) fn content_spills<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> Vec<OverlapHit<'a>> {
+    let by_id = index_by_id(snapshot);
+    let floor = limits.overlap_floor_px;
+    let lineage = |node: &'a SpatialNode| -> Vec<&'a SpatialNode> {
+        std::iter::once(node).chain(ancestors(node, &by_id)).take(MAX_ANCESTOR_DEPTH).collect()
+    };
+    let same = |a: &SpatialNode, b: &SpatialNode| std::ptr::eq(a, b);
+    let parent_of = |n: &SpatialNode| n.parent_id.as_deref().and_then(|p| by_id.get(p).copied());
+
+    // Dialogs, menus, floats and sticky bars cover the page on purpose: compare only within one.
+    let painted = snapshot.nodes.iter().filter_map(|n| {
+        let ink = n.ink_rect.filter(|r| r.w > 0.0 && r.h > 0.0);
+        if ink.is_none() || n.allows_overlap || limits.ignores(n) {
+            return None;
+        }
+        let layer = lineage(n)
+            .into_iter()
+            .find(|a| a.is_floating || a.is_popover || a.allows_overlap)
+            .map_or("", |a| a.id.as_str());
+        Some((layer, n))
+    });
+
+    let mut hits = Vec::new();
+    for mut items in group_by(painted) {
+        let ink = |n: &SpatialNode| n.ink_rect.unwrap_or_default();
+        items.sort_by(|a, b| ink(a).y.total_cmp(&ink(b).y));
+        for (i, &a) in items.iter().enumerate() {
+            let ra = ink(a);
+            for &b in &items[i + 1..] {
+                let rb = ink(b);
+                if rb.y >= ra.bottom() - floor {
+                    break;
+                }
+                let (x, y) = ra.overlap_xy(rb);
+                if x <= floor || y <= floor || y < ra.h.min(rb.h) * SPILL_MIN_HEIGHT_RATIO {
+                    continue;
+                }
+                let (chain_a, chain_b) = (lineage(a), lineage(b));
+                let within = |chain: &[&SpatialNode], n: &SpatialNode| chain.iter().any(|c| same(c, n));
+                if within(&chain_a, b) || within(&chain_b, a) {
+                    continue;
+                }
+                // The two boxes just below the closest common ancestor.
+                let branch = |chain: &[&'a SpatialNode], other: &[&SpatialNode]| {
+                    chain.iter().copied().find(|n| {
+                        !within(other, n) && parent_of(n).is_none_or(|p| within(other, p))
+                    })
+                };
+                let (Some(box_a), Some(box_b)) = (branch(&chain_a, &chain_b), branch(&chain_b, &chain_a)) else {
+                    continue;
+                };
+                let (bx, by) = box_a.rect.overlap_xy(box_b.rect);
+                if bx > floor && by > floor {
+                    continue;
+                }
+                let (a, b) = if a.id <= b.id { (a, b) } else { (b, a) };
+                hits.push(OverlapHit { a, b, x: round2(x), y: round2(y), area: round2(x * y) });
+            }
+        }
+    }
+    hits
+}
+
 pub(crate) fn horizontal_overflows<'a>(
     snapshot: &'a SpatialSnapshot,
     limits: &Limits,

@@ -189,7 +189,7 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['half-open drawer', '<aside id="d" style="position: fixed; top: 0; right: 0; width: 300px; height: 100%; transform: translateX(50%)"></aside>', ['HORIZONTAL_OVERFLOW #d']],
       ['off-screen open menu', '<div id="m" role="menu" style="position: fixed; left: 2000px; width: 100px; height: 40px">x</div>', ['POPOVER_CLIP #m']],
       ['native dialog past the viewport', '<dialog id="n" open style="position: fixed; margin: 0; left: 0; top: 700px; height: 300px"></dialog>', ['POPOVER_CLIP #n']],
-      ['auto rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: auto auto } } }</style><div class="g"><div style="height: 9px; line-height: 40px">x</div><b>y</b></div>', []],
+      ['auto rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: auto auto } } }</style><div class="g"><div style="height: 9px; line-height: 40px">x</div><b style="margin-left: 60px">y</b></div>', []],
       ['fixed rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: repeat(2, 1rem) } } }</style><div class="g"><div id="c" style="height: 60px">x</div></div>', ['GRID_ROW_CRUSH #c']],
       ['named grid area', '<div style="display: grid; grid-template: \'a\' 20px \'b\' auto \'c\' auto"><div style="grid-row: a / c; height: 300px"></div></div>', []],
       ['thumbnail beside text', '<div style="display: flex; align-items: start"><a class="t" style="width: 144px; height: 81px"><i>i</i></a><a class="t" style="width: 350px; height: 38px"><i>i</i></a></div>', []],
@@ -205,6 +205,43 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     await page.setContent('<style>* { margin: 0 }</style><div id="app"><header style="position: sticky; top: 0; height: 60px"></header><section style="height: 3000px"></section></div>');
     await page.evaluate(() => scrollTo(0, 600));
     assert.deepEqual(audit(await capture(page, { viewports: [1280] })).findings, [], 'sticky header over scrolled content');
+  });
+
+  it('reports content that spills onto other content, whatever their parents, and only then', async () => {
+    const long = 'NorthwindTradersInternational';
+    const cell = 'width: 90px; font: 16px/20px sans-serif';
+    const row = (first, second) => `<table style="table-layout: fixed; width: 180px; border-spacing: 0"><tr>${first}${second}</tr></table>`;
+    const spill = 'UNINTENDED_OVERLAP';
+    const cases = [
+      ['text into the next cell', row(`<td id="a" style="${cell}">${long}</td>`, `<td id="b" style="${cell}">Overdue</td>`), [spill]],
+      ['nested control into the next cell', row(`<td style="${cell}"><button style="width: 150px">Open</button></td>`, `<td style="${cell}"><b>Overdue</b></td>`), [spill]],
+      ['between unrelated parents', `<div style="${cell}; float: none"><p>${long}</p></div><div style="${cell}; margin: -20px 0 0 100px"><p>Paid</p></div>`, [spill]],
+      ['fixed height, next block', `<div style="${cell}; height: 20px">${'word '.repeat(12)}</div><p>Next paragraph</p>`, [spill]],
+      ['clipped spill', row(`<td style="${cell}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${long}</td>`, `<td style="${cell}">Overdue</td>`), []],
+      ['clipped by an ancestor', `<div style="display: flex; width: 300px"><div style="width: 90px; overflow: auto"><span>${long}</span></div><b>Paid</b></div>`, []],
+      ['spill into empty space', row(`<td style="${cell}">${long}</td>`, `<td style="${cell}"></td>`), []],
+      ['menu over the page', `<p>Text below the menu</p><div role="menu" style="position: absolute; top: 0; left: 0"><button>Edit</button></div>`, []],
+      ['badge on a button', '<div style="position: relative"><button style="width: 90px">Inbox</button><b style="position: absolute; left: 60px; top: 0">9</b></div>', []],
+      ['screen-reader text inside a link', `<div style="display: flex; gap: 8px"><a href="#" style="width: 40px">Fork<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">${long}</span></a><a href="#">Star<span style="display: inline-block; width: 1px; height: 1px; overflow: hidden">${long}</span></a><b>Watch</b></div>`, []],
+      ['clip-path: inset', `<div style="display: flex"><div style="width: 60px; clip-path: inset(0 5px 0 0)"><button style="width: 140px">Icons</button></div><b>Card</b></div>`, []],
+      ['clip-path that leaves room', `<div style="display: flex"><div style="width: 60px; clip-path: inset(0 -90px 0 0)"><button style="width: 140px">Icons</button></div><b>Card</b></div>`, [spill]],
+      ['hidden label in a web component', `<div style="display: flex; gap: 30px"><x-btn><template shadowrootmode="open"><span style="display: block; position: absolute; width: 1px; height: 1px; overflow: hidden"><slot></slot></span><i style="display: block; width: 30px; height: 20px"></i></template>${long}</x-btn><b>Next</b></div>`, []],
+      ['tight headings', '<h1 style="font: 700 48px/1 serif">Typography</h1><h2 style="font: 700 40px/0.9 serif">Tightly set</h2>', []],
+      ['ordinary paragraph with links', '<p style="width: 160px">See <a href="#">the guide to layouts</a> and <a href="#">the reference</a> first.</p>', []],
+    ];
+    for (const [name, html, expected] of cases) {
+      await page.setContent(`<style>* { margin: 0 } td { padding: 0 }</style><main>${html}</main>`);
+      const { findings } = audit(await capture(page, { viewports: [1280] }), { rules: [spill] });
+      assert.deepEqual(findings.map((f) => f.kind), expected, `${name}: ${findings.map((f) => f.message).join('; ')}`);
+      for (const f of findings) assert.equal(f.metrics.reason, 'content-spill', name);
+    }
+
+    await page.setContent(`<style>* { margin: 0 } td { padding: 0 }</style>${row(`<td id="a" style="${cell}">Short</td>`, `<td style="${cell}">Overdue</td>`)}`);
+    const before = await capture(page, { viewports: [1280] });
+    await page.evaluate((text) => { document.querySelector('#a').textContent = text; }, long);
+    const after = await capture(page, { viewports: [1280] });
+    assert.deepEqual(diff(before, after).findings.map((f) => f.kind), ['OVERLAP']);
+    assert.deepEqual(diff(after, after).findings, []);
   });
 
   it('restores a size set with setViewportSize and does not resize when capturing the current viewport', async () => {

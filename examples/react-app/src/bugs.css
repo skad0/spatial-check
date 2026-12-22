@@ -17,6 +17,14 @@
   }
 }
 
+/* UNINTENDED_OVERLAP: a long customer name takes the space of the invoice number, which then runs
+   into it. The two are in different table cells. */
+@media (max-width: 760px) {
+  [data-bug='text-spill'] .invoice-table tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 /* CONTAINER_CLIP: the filters no longer fit, and are cut off instead of wrapping. */
 [data-bug='clipped-toolbar'] .toolbar {
   max-width: 320px;

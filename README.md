@@ -78,7 +78,7 @@ Stateflow plans the shortest run that uses every transition, repeats it at each 
 ### What it does not catch
 
 - **Colour, contrast, fonts and images.** It measures boxes, not pixels. Pair it with [axe-core](https://github.com/dequelabs/axe-core) for contrast.
-- **Overlap between elements in different containers.** Only siblings are compared, so text spilling out of one table cell into the next is missed.
+- **Elements placed on top of others with `position: absolute` or `fixed`.** Badges, overlays and menus are assumed to be intended.
 - **Anything inside `<canvas>`, WebGL or a cross-origin iframe.** You can [supply your own geometry](examples/origami-adapter.mjs) for a canvas.
 
 ## Packages
@@ -101,7 +101,7 @@ Stateflow plans the shortest run that uses every transition, repeats it at each 
 - [Troubleshooting](docs/TROUBLESHOOTING.md): false alarms, flaky runs, logins, speed
 
 **Examples**
-- [React app](examples/react-app/README.md): a dashboard with six specs and twelve bugs you can switch on
+- [React app](examples/react-app/README.md): a dashboard with six specs and thirteen bugs you can switch on
 - [More examples](examples/README.md): small HTML scenes, Appium, custom geometry
 - [Prompt for coding agents](docs/AGENT_SETUP_PROMPT.md): have an agent set this up in your repository
 

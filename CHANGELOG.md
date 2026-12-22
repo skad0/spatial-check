@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `UNINTENDED_OVERLAP` and `OVERLAP` now also report content that spills out of its container onto other content, such as text running into the next table cell. Pages that passed before may get new findings.
+
 ## [0.3.0] - 2026-12-22
 
 ### Breaking changes

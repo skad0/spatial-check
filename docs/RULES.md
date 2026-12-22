@@ -9,7 +9,7 @@ Sizes are CSS pixels. Thresholds are options with the names shown; the defaults 
 | Rule | Reports | Threshold |
 |---|---|---|
 | `HORIZONTAL_OVERFLOW` | An element extends past the left or right edge of the viewport | `tolerancePx` 2 |
-| `UNINTENDED_OVERLAP` | Two siblings cover each other | `overlapFloorPx` 2, on both axes |
+| `UNINTENDED_OVERLAP` | Two siblings cover each other, or content [spills out of its container](#spilled-content) onto other content | `overlapFloorPx` 2, on both axes |
 | `CONTAINER_CLIP` | `overflow: hidden` or `clip` cuts off content | `clipTolPx` 2 |
 | `POPOVER_CLIP` | An open menu, dialog, listbox or tooltip is cut off by the viewport or an ancestor | `clipTolPx` 2 |
 | `GRID_ROW_CRUSH` | A grid item is taller than its fixed-height row | `noiseFloorPx` 3 |
@@ -22,10 +22,16 @@ Sizes are CSS pixels. Thresholds are options with the names shown; the defaults 
 These look like defects but are normal, so they are not reported:
 
 - **Overflow:** content inside a scrolling or clipping ancestor; skip links and closed drawers that sit entirely off-screen.
-- **Overlap:** absolutely positioned, fixed and sticky elements; floats; inline text that wraps over several lines.
+- **Overlap:** absolutely positioned, fixed and sticky elements; floats; inline text that wraps over several lines; lines set so tightly that their boxes touch.
 - **Clipping:** `text-overflow: ellipsis`, line clamping, `clip-path`, and visually hidden (`sr-only`) content.
 - **Grid rows:** `auto`, `fr` and `minmax()` rows, which grow with their content. Items placed on named lines are not checked.
 - **Peers:** items with different widths, such as a thumbnail beside its text.
+
+### Spilled content
+
+Text and controls can be wider or taller than the box that holds them: a long name in a narrow table cell, or two lines in a one-line row. When they reach over other text, a control or an image, that is reported, whatever containers the two are in. The finding has `reason: "content-spill"`.
+
+Nothing is reported when the excess is cut off (`CONTAINER_CLIP` covers that) or lands on empty space.
 
 ### Which elements are peers
 
@@ -46,7 +52,7 @@ Elements with the role `menu`, `listbox`, `dialog`, `alertdialog` or `tooltip`, 
 |---|---|---|
 | `GAP_COLLAPSE` | The space between two siblings halved, or nearly vanished | was at least `gapMinBeforePx` 8 and at most `proximityMaxPx` 96; now below `minGapPx` 2 or down by `gapCollapseRatio` 0.5 |
 | `ALIGNMENT_DRIFT` | Siblings that shared an edge no longer do | shared within `alignBeforeTolPx` 2; now apart by more than `noiseFloorPx` 3 |
-| `OVERLAP` | A new overlap between siblings | as `UNINTENDED_OVERLAP` |
+| `OVERLAP` | A new overlap, between siblings or from spilled content | as `UNINTENDED_OVERLAP` |
 | `BREAKPOINT_OVERFLOW` | New or worse horizontal overflow | as `HORIZONTAL_OVERFLOW` |
 | `CONTAINER_CLIP`, `GRID_ROW_CRUSH`, `PEER_ASYMMETRY` | New or worse than before | as the audit rule |
 

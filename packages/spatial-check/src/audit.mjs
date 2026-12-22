@@ -179,6 +179,73 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
   return hits;
 }
 
+const MAX_DEPTH = 64;
+// Glyphs do not fill their line: boxes of tightly set lines overlap by up to about a third.
+const SPILL_MIN_HEIGHT_RATIO = 0.35;
+
+/**
+ * Content that leaves its container and covers other content, whatever their parents: a long name
+ * running into the next table cell. Containers that themselves overlap are `detectSiblingOverlaps`'
+ * business, so nothing is reported twice.
+ */
+export function detectContentSpills(snapshot, opts = {}) {
+  const overlapFloorPx = opts.overlapFloorPx ?? DEFAULT_AUDIT_OPTIONS.overlapFloorPx;
+  const nodes = snapshot.nodes || [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const parentOf = (n) => (n.parentId ? byId.get(n.parentId) : undefined);
+
+  /** The element and its ancestors, nearest first. */
+  const lineage = (n) => {
+    const chain = [];
+    for (let cur = n; cur && chain.length < MAX_DEPTH; cur = parentOf(cur)) chain.push(cur);
+    return chain;
+  };
+  // Dialogs, menus, floats and sticky bars cover the page on purpose, so compare only within one.
+  const layerOf = (n) => lineage(n).find((a) => a.isFloating || a.isPopover || a.allowsOverlap)?.id ?? '';
+  const isApart = (a, b) =>
+    Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) <= overlapFloorPx ||
+    Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) <= overlapFloorPx;
+
+  const layers = new Map();
+  for (const n of nodes) {
+    if (!n.inkRect || n.inkRect.w <= 0 || n.inkRect.h <= 0 || n.allowsOverlap) continue;
+    if (isNodeIgnored(n, opts.ignoreSet ?? null, opts.ignoreSelectors)) continue;
+    const layer = layerOf(n);
+    if (!layers.has(layer)) layers.set(layer, []);
+    layers.get(layer).push(n);
+  }
+
+  const hits = [];
+  for (const items of layers.values()) {
+    items.sort((a, b) => a.inkRect.y - b.inkRect.y);
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j];
+        const iy = Math.min(a.inkRect.y + a.inkRect.h, b.inkRect.y + b.inkRect.h) - b.inkRect.y;
+        if (b.inkRect.y >= a.inkRect.y + a.inkRect.h - overlapFloorPx) break;
+        const ix = Math.min(a.inkRect.x + a.inkRect.w, b.inkRect.x + b.inkRect.w) - Math.max(a.inkRect.x, b.inkRect.x);
+        const minHeight = Math.min(a.inkRect.h, b.inkRect.h);
+        if (ix <= overlapFloorPx || iy <= overlapFloorPx || iy < minHeight * SPILL_MIN_HEIGHT_RATIO) continue;
+
+        // The two boxes just below the closest common ancestor.
+        const chainA = lineage(a);
+        const chainB = lineage(b);
+        if (chainA.includes(b) || chainB.includes(a)) continue;
+        const inA = new Set(chainA);
+        const branchB = chainB.find((n) => !inA.has(n) && (!parentOf(n) || inA.has(parentOf(n))));
+        const inB = new Set(chainB);
+        const branchA = chainA.find((n) => !inB.has(n) && (!parentOf(n) || inB.has(parentOf(n))));
+        if (!branchA?.rect || !branchB?.rect || !isApart(branchA.rect, branchB.rect)) continue;
+
+        const [first, second] = a.id <= b.id ? [a, b] : [b, a];
+        hits.push({ a: first, b: second, overlapXPx: roundPx(ix), overlapYPx: roundPx(iy), overlapAreaPx: roundPx(ix * iy) });
+      }
+    }
+  }
+  return hits;
+}
+
 export function detectHorizontalOverflows(snapshot, opts = {}) {
   const tolerancePx = opts.tolerancePx ?? DEFAULT_AUDIT_OPTIONS.tolerancePx;
   const ignoreSet = opts.ignoreSet ?? null;
@@ -518,6 +585,22 @@ export function audit(snapshots, options = {}) {
             overlapXPx: h.overlapXPx,
             overlapYPx: h.overlapYPx,
             overlapAreaPx: h.overlapAreaPx,
+          },
+        });
+      }
+      for (const h of detectContentSpills(snapshot, checkOpts)) {
+        findings.push({
+          kind: 'UNINTENDED_OVERLAP',
+          severity: 'error',
+          viewportId: vpId,
+          nodeId: h.a.id,
+          secondaryNodeId: h.b.id,
+          message: `Content of ${h.a.id} and ${h.b.id} overlaps by ${h.overlapXPx}x${h.overlapYPx}px outside its container`,
+          metrics: {
+            overlapXPx: h.overlapXPx,
+            overlapYPx: h.overlapYPx,
+            overlapAreaPx: h.overlapAreaPx,
+            reason: 'content-spill',
           },
         });
       }

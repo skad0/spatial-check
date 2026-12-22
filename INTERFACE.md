@@ -32,6 +32,7 @@ The JSON shared by the probe, both engines, the drivers and recordings. To check
       "isPopover": false,
       "isFloating": false,
       "ignored": false,
+      "inkRect": { "x": 24, "y": 83, "w": 118, "h": 42 },
       "clipIntent": null,
       "allowsOverlap": false,
       "peerGroup": null,
@@ -50,6 +51,7 @@ The JSON shared by the probe, both engines, the drivers and recordings. To check
 - Only **visible** nodes are included (`display !== 'none'`, `visibility !== 'hidden'`, `opacity > 0`, non-zero rect unless `isInteractive` for `TARGET_TOO_SMALL` checks).
 - Coordinates are in CSS pixels relative to the document top-left (`getBoundingClientRect()` + `window.scrollX/Y`), except `viewportRect` (optional) for fixed/popover viewport-edge checks.
 - Nodes with `ignored: true` are excluded from every check. The probe sets it for `data-spatial-ignore`, `options.ignoreSelectors`, visually hidden content (`sr-only`), and elements entirely outside any area the user can scroll to (skip links, closed off-canvas drawers). A popover off-screen is still checked unless it is `aria-hidden` or `inert`.
+- `inkRect` is where the element paints content: its box for controls and media, the bounds of its visible text otherwise. Text can reach outside `rect`. Parts cut off by clipping ancestors or `clip-path` are excluded, and it is `null` when nothing is painted. Optional: without it, spilled content is not checked.
 - `clipIntent` (`"x"`, `"y"`, `"both"`) marks content cut on purpose by `text-overflow: ellipsis`, line clamping or `clip-path`; `CONTAINER_CLIP` skips that axis.
 - `allowsOverlap` marks floats, sticky elements and inline text wrapped over several lines, whose bounding boxes legitimately intersect siblings.
 - `gridRowTrackPx` is set only when every row the item spans has a fixed authored size. `auto`, `fr` and `minmax()` rows grow with their content and cannot be crushed.

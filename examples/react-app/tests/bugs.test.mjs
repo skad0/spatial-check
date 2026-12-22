@@ -16,6 +16,7 @@ const LAYOUT_BUGS = [
   { bug: 'mobile-overflow', kind: 'HORIZONTAL_OVERFLOW', at: 390, cleanAt: 1280 },
   { bug: 'popover-clip', kind: 'POPOVER_CLIP', at: 1280, open: 'Actions' },
   { bug: 'card-overlap', kind: 'UNINTENDED_OVERLAP', at: 1280, cleanAt: 390 },
+  { bug: 'text-spill', kind: 'UNINTENDED_OVERLAP', at: 390, cleanAt: 1280, path: '/invoices', waitFor: 'INV-2026-104' },
   { bug: 'clipped-toolbar', kind: 'CONTAINER_CLIP', at: 1280, path: '/invoices' },
   { bug: 'crushed-row', kind: 'GRID_ROW_CRUSH', at: 390 },
   { bug: 'uneven-cards', kind: 'PEER_ASYMMETRY', at: 1280, cleanAt: 390 },
@@ -32,15 +33,19 @@ const FLOW_BUGS = [
 ];
 
 describe('Simulated regressions', { concurrency: 4 }, () => {
-  for (const { bug, kind, at, cleanAt, open, path = '/' } of LAYOUT_BUGS) {
+  for (const { bug, kind, at, cleanAt, open, waitFor, path = '/' } of LAYOUT_BUGS) {
     it(`?bug=${bug} is caught as ${kind}`, async () => {
       const page = await app.browser.newPage({ viewport: { width: at, height: 900 } });
       const kindsAt = async (width) =>
         (await auditPage(page, { ...auditOptions, viewports: [width] })).findings.map((f) => f.kind);
 
-      await page.goto(`${app.url}${path}`);
+      const visit = async (url) => {
+        await page.goto(url);
+        if (waitFor) await page.getByText(waitFor).waitFor();
+      };
+      await visit(`${app.url}${path}`);
       assert.deepEqual(await kindsAt(at), [], 'clean without the bug');
-      await page.goto(`${app.url}${path}?bug=${bug}`);
+      await visit(`${app.url}${path}?bug=${bug}`);
       if (open) await page.getByRole('button', { name: open }).click();
       assert.ok((await kindsAt(at)).includes(kind));
       if (cleanAt) assert.deepEqual(await kindsAt(cleanAt), [], `not visible at ${cleanAt}px`);

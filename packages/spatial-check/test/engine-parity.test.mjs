@@ -47,6 +47,7 @@ function randomSnapshot({ int, pick, chance }) {
       isInteractive: chance(0.3),
       isPopover,
       isFloating: isPopover || chance(0.1),
+      ...(chance(0.6) ? { inkRect: { x: int(45) * 10 - 20, y: int(30) * 4.25, w: pick([0, 30, 120.5, 260]), h: pick([0, 14, 20.5, 44]) } } : {}),
       ignored: chance(0.05),
       clipIntent: pick([null, null, null, 'x', 'y', 'both']),
       allowsOverlap: chance(0.1),
@@ -93,6 +94,7 @@ function mutate(snapshot, { pick, chance }) {
     if (chance(0.4)) n.rect.x += pick([-30, -4, 4, 12]);
     if (chance(0.4)) n.rect.y += pick([-16, -3, 5, 20]);
     if (chance(0.2)) n.rect.h += pick([10, 30]);
+    if (n.inkRect && chance(0.3)) n.inkRect.x += pick([-40, 25]);
     if (chance(0.1)) n.scrollWidth += 40;
   }
   return next;

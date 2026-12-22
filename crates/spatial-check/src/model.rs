@@ -151,6 +151,9 @@ pub struct SpatialNode {
     pub is_floating: bool,
     #[serde(default)]
     pub ignored: bool,
+    /// Where the element paints its text, or its box for controls and media, after clipping.
+    #[serde(default)]
+    pub ink_rect: Option<Rect>,
     /// Axis on which content is cut on purpose (ellipsis, line clamp, clip-path): `x`, `y` or `both`.
     #[serde(default)]
     pub clip_intent: Option<String>,
@@ -193,6 +196,7 @@ impl Default for SpatialNode {
             is_popover: false,
             is_floating: false,
             ignored: false,
+            ink_rect: None,
             clip_intent: None,
             allows_overlap: false,
             peer_group: None,
