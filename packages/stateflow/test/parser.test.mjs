@@ -207,11 +207,11 @@ flow bad_flow:
 
   it('keeps layout rules when an inline always only adds other invariants', () => {
     const tap = parseStateflow(wrap('  see "x"\n', 'always: tap >= 24px\n'));
-    assert.equal(tap.always.layoutRules.length, 6);
+    assert.equal(tap.always.layoutRules.length, 7);
     assert.equal(tap.always.minTargetPx, 24);
 
     const mixed = parseStateflow(wrap('  see "x"\n', 'always: layout: strict, tap >= 24px, forbid /a/, "b"\n'));
-    assert.equal(mixed.always.layoutRules.length, 6);
+    assert.equal(mixed.always.layoutRules.length, 7);
     assert.equal(mixed.always.minTargetPx, 24);
     assert.equal(mixed.always.forbiddenText.length, 2);
 

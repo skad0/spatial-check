@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::model::{SpatialNode, SpatialSnapshot, round2};
+use crate::model::{Rect, SpatialNode, SpatialSnapshot, round2};
 
 const MAX_ANCESTOR_DEPTH: usize = 64;
 
@@ -16,6 +16,7 @@ pub(crate) struct Limits<'a> {
     pub clip_tol_px: f64,
     pub noise_floor_px: f64,
     pub peer_asymmetry_px: f64,
+    pub hidden_text_px: f64,
     pub ignore_ids: &'a [String],
     pub ignore_selectors: &'a [String],
 }
@@ -76,6 +77,13 @@ pub(crate) struct AsymmetryHit<'a> {
     pub delta: f64,
 }
 
+pub(crate) struct HiddenTextHit<'a> {
+    pub node: &'a SpatialNode,
+    pub cover: &'a SpatialNode,
+    pub covered: f64,
+    pub text: f64,
+}
+
 fn has_area(node: &SpatialNode) -> bool {
     node.rect.w > 0.0 && node.rect.h > 0.0
 }
@@ -113,6 +121,65 @@ fn ancestors<'a>(
     .take(MAX_ANCESTOR_DEPTH)
 }
 
+/// Text painted behind another element, as measured by the probe.
+pub(crate) fn hidden_text<'a>(snapshot: &'a SpatialSnapshot, limits: &Limits) -> Vec<HiddenTextHit<'a>> {
+    if snapshot.nodes.iter().all(|n| n.occluded_by.is_none()) {
+        return Vec::new();
+    }
+    let by_id = index_by_id(snapshot);
+    let hits = snapshot.nodes.iter().filter_map(|node| {
+        let o = node.occluded_by.as_ref()?;
+        let cover = by_id.get(o.id.as_str()).copied()?;
+        let is_reported = o.covered_px >= limits.hidden_text_px && !limits.ignores(node) && !limits.ignores(cover);
+        is_reported.then_some(HiddenTextHit { node, cover, covered: o.covered_px, text: o.text_px })
+    });
+    hits.collect()
+}
+
+/// Whether text in one of two boxes is hidden behind the other.
+pub(crate) fn hides_text(
+    snapshot: &SpatialSnapshot,
+    hits: &[HiddenTextHit],
+    a: &SpatialNode,
+    b: &SpatialNode,
+) -> bool {
+    if hits.is_empty() {
+        return false;
+    }
+    let by_id = index_by_id(snapshot);
+    let within = |n: &SpatialNode, target: &SpatialNode| {
+        std::ptr::eq(n, target)
+            || ancestors(n, &by_id).take(MAX_ANCESTOR_DEPTH - 1).any(|p| std::ptr::eq(p, target))
+    };
+    hits.iter().any(|h| {
+        (within(h.node, a) && within(h.cover, b)) || (within(h.node, b) && within(h.cover, a))
+    })
+}
+
+/// Ids of boxes that hold visible text, in themselves or in what they contain.
+fn boxes_with_text(snapshot: &SpatialSnapshot) -> HashSet<&str> {
+    let by_id = index_by_id(snapshot);
+    let mut found = HashSet::new();
+    for node in &snapshot.nodes {
+        if node.text_snippet.as_deref().unwrap_or("").is_empty() || node.ink_rect.is_none() {
+            continue;
+        }
+        for n in std::iter::once(node).chain(ancestors(node, &by_id)).take(MAX_ANCESTOR_DEPTH) {
+            if !found.insert(n.id.as_str()) {
+                break;
+            }
+        }
+    }
+    found
+}
+
+fn contains(outer: Rect, inner: Rect, tol: f64) -> bool {
+    inner.x >= outer.x - tol
+        && inner.y >= outer.y - tol
+        && inner.right() <= outer.right() + tol
+        && inner.bottom() <= outer.bottom() + tol
+}
+
 pub(crate) fn sibling_overlaps<'a>(
     snapshot: &'a SpatialSnapshot,
     limits: &Limits,
@@ -129,6 +196,19 @@ pub(crate) fn sibling_overlaps<'a>(
     });
 
     let floor = limits.overlap_floor_px;
+    // Text placed on top of a picture or panel: one box lies inside the other, it holds text, and
+    // none is hidden. Needs a snapshot that says which text is hidden.
+    let (hidden, with_text) = if snapshot.measures_hidden_text {
+        (hidden_text(snapshot, limits), boxes_with_text(snapshot))
+    } else {
+        (Vec::new(), HashSet::new())
+    };
+    let is_deliberate = |a: &SpatialNode, b: &SpatialNode| {
+        let inside = |inner: &SpatialNode, outer: &SpatialNode| {
+            contains(outer.rect, inner.rect, floor) && with_text.contains(inner.id.as_str())
+        };
+        (inside(a, b) || inside(b, a)) && !hides_text(snapshot, &hidden, a, b)
+    };
     let mut hits = Vec::new();
     for mut siblings in group_by(candidates) {
         siblings.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x).then_with(|| a.id.cmp(&b.id)));
@@ -142,7 +222,7 @@ pub(crate) fn sibling_overlaps<'a>(
                     continue;
                 }
                 let (x, y) = a.rect.overlap_xy(b.rect);
-                if x > floor && y > floor {
+                if x > floor && y > floor && !is_deliberate(a, b) {
                     let (a, b) = if a.id <= b.id { (a, b) } else { (b, a) };
                     hits.push(OverlapHit {
                         a,

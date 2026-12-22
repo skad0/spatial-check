@@ -261,6 +261,61 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     }
   });
 
+  it('reports text hidden behind another element, and accepts text placed on top', async () => {
+    const photo = (attrs = '') => `<div id="photo" ${attrs}></div>`;
+    const title = '<h1 id="title">Summer sale</h1>';
+    const hero = (inner) => `<style>.hero { display: grid } .hero > * { grid-area: 1/1 } #photo { height: 300px; background: #246 } #title { margin: 80px; justify-self: start }</style><section class="hero">${inner}</section>`;
+    const intro = '<p id="intro" style="position: relative; height: 40px; width: 300px">We design calm, durable furniture for small apartments and ship it flat in three days, with free returns.</p>';
+    const next = (style) => `${intro}<footer id="next" style="position: relative; height: 200px; ${style}"></footer>`;
+    const card = (id, style) => `<div id="${id}" style="padding: 30px; height: 60px; background: #eee; ${style}">${id}</div>`;
+    const hidden = ['TEXT_OCCLUDED #title #photo'];
+    const cases = [
+      ['heading behind the photo', hero(title + photo()), hidden],
+      ['heading on the photo', hero(photo() + title), []],
+      ['heading raised with z-index', hero(title.replace('id=', 'style="z-index: 1" id=') + photo()), []],
+      ['next section over the last line', next('background: #eee'), ['TEXT_OCCLUDED #intro #next']],
+      ['below the first screen', `<div style="height: 2500px"></div>${next('background: #eee')}`, ['TEXT_OCCLUDED #intro #next']],
+      ['photo without pointer events', hero(title + photo('style="pointer-events: none"')), hidden],
+      ['transparent box', next(''), []],
+      ['transparent box without pointer events', next('pointer-events: none'), []],
+      ['scrim', next('background: rgba(0, 0, 0, 0.4)'), []],
+      ['gradient that fades out', next('background: linear-gradient(transparent, #000)'), []],
+      ['solid gradient', next('background: linear-gradient(#eee, #ccc)'), ['TEXT_OCCLUDED #intro #next']],
+      ['menu', `${intro}<div role="menu" style="position: absolute; top: 0; left: 0; width: 300px; height: 90px; background: #fff">Edit</div>`, []],
+      ['modal dialog', `${intro}<dialog id="m" style="width: 300px; height: 200px">Hi</dialog><script>document.querySelector('#m').showModal()</script>`, []],
+      ['sticky bar', `<header style="position: sticky; top: 0; height: 50px; margin-bottom: -50px; background: #fff"></header>${intro.replace('height: 40px; ', '')}`, []],
+      ['text and photo inside one dialog', `<div role="dialog" style="position: fixed; inset: 0">${hero(title + photo())}</div>`, hidden],
+      ['cards that partly overlap', card('a', '') + card('b', 'margin-top: -20px'), ['UNINTENDED_OVERLAP #a #b']],
+      ['cards that partly overlap, hiding text', card('a', '') + card('b', 'margin-top: -100px; position: relative'), ['TEXT_OCCLUDED #a #b']],
+      ['overlapping cards whose text is painted above both backgrounds', card('a', '') + card('b', 'margin-top: -100px'), ['UNINTENDED_OVERLAP #a #b']],
+      ['empty box over an empty panel', `<div style="display: grid"><i id="a" style="grid-area: 1/1; height: 90px"></i><i id="b" style="grid-area: 1/1; height: 40px"></i></div>`, ['UNINTENDED_OVERLAP #a #b']],
+    ];
+    const run = async (html, options) => {
+      await page.setContent(`<style>* { margin: 0 } body { font: 16px/1.4 sans-serif }</style>${html}`);
+      const snapshots = await capture(page, { viewports: [390] });
+      return { snapshots, found: audit(snapshots, options).findings.map((f) => `${f.kind} ${f.nodeId} ${f.secondaryNodeId}`) };
+    };
+    for (const [name, html, expected] of cases) assert.deepEqual((await run(html)).found, expected, name);
+
+    assert.deepEqual((await run(hero(title + photo()), { rules: { TEXT_OCCLUDED: false } })).found, ['UNINTENDED_OVERLAP #photo #title']);
+    const visible = (await run(hero(photo() + title))).snapshots;
+    const behind = (await run(hero(title + photo()))).snapshots;
+    assert.deepEqual(diff(visible, behind).findings.map((f) => f.kind), ['OVERLAP']);
+    const unnamed = (await run(hero('<h1>Sale</h1><div id="photo"></div>').replace('#title', 'h1'))).snapshots;
+    const shifted = (await run(`<section></section>${hero('<h1>Sale</h1><div id="photo"></div>').replace('#title', 'h1')}`)).snapshots;
+    assert.deepEqual(diff(unnamed, shifted).findings.filter((f) => f.kind === 'OVERLAP'), [], 'hidden before and after');
+
+    await page.setContent(`<style>* { margin: 0 }</style><div style="height: 2500px"></div>${next('background: #eee')}<div style="height: 2500px"></div>`);
+    await page.evaluate(() => {
+      document.adoptedStyleSheets = [];
+      document.querySelector('#next').style.pointerEvents = 'none';
+      scrollTo(0, 700);
+    });
+    await capture(page, { viewports: [390] });
+    const state = () => page.evaluate(() => [scrollY, document.adoptedStyleSheets.length, getComputedStyle(document.querySelector('#next')).pointerEvents]);
+    assert.deepEqual(await state(), [700, 0, 'none'], 'leaves the page as it was');
+  });
+
   it('looks through a wrapper that clips the whole page', async () => {
     const buy = '<main><button id="buy" style="display: block; width: 140px; height: 44px; margin-left: 330px">Buy now</button></main>';
     const slides = '<div style="display: flex; width: 900px"><p style="width: 450px">One</p><p style="width: 450px">Two</p></div>';

@@ -127,7 +127,13 @@ export function alignBefore(before, after) {
     ...before,
     nodes: b.nodes.map((n) => {
       const parent = n.parentId ? b.byId.get(n.parentId) : null;
-      return { ...n, id: rename(b.byId.get(n.id)), parentId: parent ? rename(parent) : n.parentId };
+      const cover = n.occludedBy && b.byId.get(n.occludedBy.id);
+      return {
+        ...n,
+        id: rename(b.byId.get(n.id)),
+        parentId: parent ? rename(parent) : n.parentId,
+        ...(cover ? { occludedBy: { ...n.occludedBy, id: rename(cover) } } : {}),
+      };
     }),
   };
 }

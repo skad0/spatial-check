@@ -440,7 +440,7 @@ function assertValidSarif210(sarif, expectedDriverName) {
 }
 
 describe('@spatial-check/core SARIF 2.1.0 Reporter (--sarif)', () => {
-  it('conforms to SARIF 2.1.0, declares all 8 audit + 7 diff rules, and produces deterministic SHA-256 fingerprints', () => {
+  it('conforms to SARIF 2.1.0, declares every audit and diff rule, and produces deterministic SHA-256 fingerprints', () => {
     const snap = {
       viewportId: 'mobile-390',
       viewportWidthPx: 390,
@@ -468,6 +468,7 @@ describe('@spatial-check/core SARIF 2.1.0 Reporter (--sarif)', () => {
       'GRID_ROW_CRUSH',
       'PEER_ASYMMETRY',
       'TARGET_TOO_SMALL',
+      'TEXT_OCCLUDED',
       'FORBIDDEN_TEXT',
       'DIFF:OVERLAP',
       'DIFF:GAP_COLLAPSE',

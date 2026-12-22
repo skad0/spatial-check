@@ -16,7 +16,7 @@ import {
 const CORE_VERSION = readPackageVersion(import.meta.url);
 
 export const SPATIAL_SARIF_RULES = Object.freeze([
-  // 8 single-state audit() rules
+  // Single-state audit() rules
   {
     id: 'HORIZONTAL_OVERFLOW',
     name: 'HorizontalOverflow',
@@ -73,7 +73,14 @@ export const SPATIAL_SARIF_RULES = Object.freeze([
     defaultConfiguration: { level: 'error' },
     properties: { tags: ['content', 'ui-integrity'] },
   },
-  // 7 regression diff() rules
+  {
+    id: 'TEXT_OCCLUDED',
+    name: 'TextOccluded',
+    shortDescription: { text: 'Text is painted behind another element and cannot be read' },
+    defaultConfiguration: { level: 'error' },
+    properties: { tags: ['layout', 'content', 'overlap'] },
+  },
+  // Regression diff() rules
   {
     id: 'DIFF:OVERLAP',
     name: 'DiffOverlapRegression',

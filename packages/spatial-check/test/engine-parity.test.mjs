@@ -53,6 +53,7 @@ function randomSnapshot({ int, pick, chance }) {
       allowsOverlap: chance(0.1),
       ...(i < 2 && chance(0.4) ? { isPageWrapper: true } : {}),
       ...(chance(0.1) ? { isTransformed: true } : {}),
+      ...(chance(0.25) ? { occludedBy: { id: `n${int(count)}`, coveredPx: pick([4, 8, 30]), textPx: 90 } } : {}),
       peerGroup: chance(0.4) ? pick(['g1', 'g2']) : null,
       gridRow: pick([null, 1, 2]),
       gridCol: pick([null, 1, 2]),
@@ -60,7 +61,7 @@ function randomSnapshot({ int, pick, chance }) {
       textSnippet: pick(['', 'Undefined thing', 'raw {{token}}', 'ok text']),
     });
   }
-  return { viewportId: pick(['v', '']), viewportWidthPx: pick([390, 390, 1280]), viewportHeightPx: 120, url: '', nodes };
+  return { viewportId: pick(['v', '']), viewportWidthPx: pick([390, 390, 1280]), viewportHeightPx: 120, url: '', measuresHiddenText: chance(0.7), nodes };
 }
 
 /** Give some nodes the positional ids the probe emits for elements without a test id. */
@@ -75,6 +76,7 @@ function usePositionalIds(snapshot, { chance }) {
     renamed.set(n.id, id);
     Object.assign(n, { id, parentId: parent });
   }
+  for (const n of next.nodes) if (n.occludedBy) n.occludedBy.id = renamed.get(n.occludedBy.id) ?? n.occludedBy.id;
   return next;
 }
 
@@ -115,6 +117,7 @@ test('JS and WASM engines return identical audit and diff reports on random layo
     ['HORIZONTAL_OVERFLOW', 'OVERLAP', 'PEER_ASYMMETRY', 'GAP_COLLAPSE'],
     { CONTAINER_CLIP: false, POPOVER_CLIP: true, ALIGNMENT_DRIFT: 0 },
     { HORIZONTAL_OVERFLOW: 'warning', UNINTENDED_OVERLAP: 'warning', OVERLAP: 'warning', PEER_ASYMMETRY: 'error' },
+    { TEXT_OCCLUDED: false },
   ];
   let findings = 0;
   for (let i = 0; i < CASES; i++) {

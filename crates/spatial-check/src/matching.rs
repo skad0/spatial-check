@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::{SpatialNode, SpatialSnapshot};
+use crate::model::{Occlusion, SpatialNode, SpatialSnapshot};
 
 const MAX_LCS_CELLS: usize = 250_000;
 const DIGEST_LENGTH: usize = 200;
@@ -210,6 +210,10 @@ pub(crate) fn align_before(before: &SpatialSnapshot, after: &SpatialSnapshot) ->
             id: rename(&n.id),
             parent_id: n.parent_id.as_deref().map(|p| {
                 if b.by_id.contains_key(p) { rename(p) } else { p.to_string() }
+            }),
+            occluded_by: n.occluded_by.clone().map(|o| {
+                let id = if b.by_id.contains_key(o.id.as_str()) { rename(&o.id) } else { o.id };
+                Occlusion { id, ..o }
             }),
             ..n.clone()
         })

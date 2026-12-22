@@ -129,14 +129,14 @@ Under `always:` they apply everywhere; in a state, only there. Without any, all 
 | Line | Meaning |
 |---|---|
 | `layout: strict` | All of the rules below |
-| `layout: no-overflow, no-overlap` | Only these. The names are `no-overflow`, `no-overlap`, `no-clip`, `no-popover-clip`, `symmetric-peers` and `no-grid-crush` |
+| `layout: no-overflow, no-overlap` | Only these. The names are `no-overflow`, `no-overlap`, `no-clip`, `no-popover-clip`, `symmetric-peers`, `no-grid-crush` and `no-hidden-text` |
 | `layout: none` | None |
 | `tap >= 24px` | Smallest allowed control |
 | `forbid /undefined\|NaN/`, `forbid "TODO"` | Text that must not be visible, as a pattern or literally |
 
 `keep:` compares a state with the one before it. It takes `alignment`, `gaps`, `overlap`, `clip`, `overflow`, `peers`, `grid` or `all`. Use it where the page should stay put, such as when a menu opens over it.
 
-[Rules](RULES.md) describes each check. Drivers that only know bounding boxes skip `no-clip` and `no-grid-crush`, and the report says so.
+[Rules](RULES.md) describes each check. Drivers that only know bounding boxes skip `no-clip`, `no-grid-crush` and `no-hidden-text`, and the report says so.
 
 ## Setups and hooks
 

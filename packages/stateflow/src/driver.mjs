@@ -15,10 +15,13 @@ export const TIER2_AUDIT_RULES = Object.freeze([
   ...TIER1_AUDIT_RULES,
   'CONTAINER_CLIP',
   'GRID_ROW_CRUSH',
+  'TEXT_OCCLUDED',
 ]);
 
-/** Tier 2 without CSS Grid: native toolkits have no fixed row tracks for GRID_ROW_CRUSH to compare. */
-export const NATIVE_TIER2_AUDIT_RULES = Object.freeze(TIER2_AUDIT_RULES.filter((rule) => rule !== 'GRID_ROW_CRUSH'));
+/** Rules about CSS or browser rendering, which the native bridges cannot measure. */
+const WEB_ONLY_RULES = ['GRID_ROW_CRUSH', 'TEXT_OCCLUDED'];
+
+export const NATIVE_TIER2_AUDIT_RULES = Object.freeze(TIER2_AUDIT_RULES.filter((rule) => !WEB_ONLY_RULES.includes(rule)));
 
 const TIER2_ONLY_RULES = new Set(TIER2_AUDIT_RULES.filter((rule) => !TIER1_AUDIT_RULES.includes(rule)));
 

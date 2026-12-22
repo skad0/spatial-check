@@ -126,7 +126,7 @@ state MenuOpen:
     assert.equal(result.stats.coveredTransitions, 3);
     // Tier-2 rules explicitly marked skipped
     const skipped = result.runs[0].skippedRules.map((s) => s.rule).sort();
-    assert.deepEqual(skipped, ['CONTAINER_CLIP', 'GRID_ROW_CRUSH']);
+    assert.deepEqual(skipped, ['CONTAINER_CLIP', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']);
     // Verified real ADB tap coordinates on Actions button center (204, 330)
     assert.ok(adbCalls.some((c) => c[2] === 'tap' && c[3] === '204' && c[4] === '330'));
     assert.ok(adbCalls.some((c) => c[2] === 'keyevent' && c[3] === 'KEYCODE_ESCAPE'));
@@ -144,7 +144,7 @@ state MenuOpen:
     driver.screenshot = async (outPath) => outPath; // keep failure PNGs out of the working tree
     const result = await runStateflow('app T\nstate S:\n  see "Tall"\n  -> wait 1ms => K\nstate K:\n  see "Tall"\n  keep: clip, grid\n', driver);
     assert.deepEqual(result.runs[0].steps[0].audit.findings.map((f) => f.kind), ['CONTAINER_CLIP']);
-    assert.deepEqual(result.runs[0].skippedRules.map((s) => s.rule).sort(), ['DIFF:GRID_ROW_CRUSH', 'GRID_ROW_CRUSH']);
+    assert.deepEqual(result.runs[0].skippedRules.map((s) => s.rule).sort(), ['DIFF:GRID_ROW_CRUSH', 'GRID_ROW_CRUSH', 'TEXT_OCCLUDED']);
   });
 
   it('uses override size and density, and quotes text for the device shell', async () => {

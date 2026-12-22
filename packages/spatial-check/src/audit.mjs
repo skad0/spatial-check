@@ -7,6 +7,7 @@ export const DEFAULT_AUDIT_OPTIONS = Object.freeze({
   clipTolPx: 2,
   noiseFloorPx: 3,
   peerAsymmetryPx: 8,
+  hiddenTextPx: 8,
   minTargetPx: null,
   forbiddenText: null,
   rules: null,
@@ -22,7 +23,10 @@ export const AUDIT_KINDS = Object.freeze([
   'PEER_ASYMMETRY',
   'TARGET_TOO_SMALL',
   'FORBIDDEN_TEXT',
+  'TEXT_OCCLUDED',
 ]);
+
+const MAX_DEPTH = 64;
 
 export function roundPx(n) {
   return Math.round(n * 100) / 100;
@@ -137,6 +141,71 @@ function compilePatterns(forbiddenText) {
   return out;
 }
 
+const contains = (outer, inner, tol) =>
+  inner.x >= outer.x - tol &&
+  inner.y >= outer.y - tol &&
+  inner.x + inner.w <= outer.x + outer.w + tol &&
+  inner.y + inner.h <= outer.y + outer.h + tol;
+
+/** Text painted behind another element, as measured by the probe. */
+export function detectHiddenText(snapshot, opts = {}) {
+  const hiddenTextPx = opts.hiddenTextPx ?? DEFAULT_AUDIT_OPTIONS.hiddenTextPx;
+  const nodes = snapshot.nodes || [];
+  if (!nodes.some((n) => n.occludedBy)) return [];
+  const isIgnored = (n) => isNodeIgnored(n, opts.ignoreSet ?? null, opts.ignoreSelectors);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const hits = [];
+  for (const n of nodes) {
+    if (!n.occludedBy || n.occludedBy.coveredPx < hiddenTextPx || isIgnored(n)) continue;
+    const cover = byId.get(n.occludedBy.id);
+    if (cover && !isIgnored(cover)) hits.push({ node: n, cover, coveredPx: n.occludedBy.coveredPx, textPx: n.occludedBy.textPx });
+  }
+  return hits;
+}
+
+/** Tells whether text in one of two boxes is hidden behind the other. */
+function hiddenTextLookup(snapshot, hits) {
+  const byId = new Map((snapshot.nodes || []).map((n) => [n.id, n]));
+  const isWithin = (n, box) => {
+    let cur = n;
+    for (let depth = 0; cur && depth < MAX_DEPTH; depth++) {
+      if (cur === box) return true;
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+    return false;
+  };
+  return (a, b) => hits.some((h) => (isWithin(h.node, a) && isWithin(h.cover, b)) || (isWithin(h.node, b) && isWithin(h.cover, a)));
+}
+
+/**
+ * Accepts text placed on top of a picture or panel: one box lies inside the other, it holds text,
+ * and none is hidden. Needs a snapshot that says which text is hidden.
+ */
+function deliberateStacking(snapshot, opts, floorPx) {
+  if (!snapshot.measuresHiddenText) return () => false;
+  const isHidden = hiddenTextLookup(snapshot, detectHiddenText(snapshot, opts));
+  let withText = null;
+  const holdsText = (box) => {
+    if (!withText) {
+      const byId = new Map(snapshot.nodes.map((n) => [n.id, n]));
+      withText = new Set();
+      for (const n of snapshot.nodes) {
+        if (!n.textSnippet || !n.inkRect) continue;
+        let cur = n;
+        for (let depth = 0; cur && depth < MAX_DEPTH && !withText.has(cur.id); depth++) {
+          withText.add(cur.id);
+          cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+        }
+      }
+    }
+    return withText.has(box.id);
+  };
+  return (a, b) => {
+    const isInside = (inner, outer) => contains(outer.rect, inner.rect, floorPx) && holdsText(inner);
+    return (isInside(a, b) || isInside(b, a)) && !isHidden(a, b);
+  };
+}
+
 export function detectSiblingOverlaps(snapshot, opts = {}) {
   const overlapFloorPx = opts.overlapFloorPx ?? DEFAULT_AUDIT_OPTIONS.overlapFloorPx;
   const ignoreSet = opts.ignoreSet ?? null;
@@ -158,6 +227,7 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
     list.push(n);
   }
 
+  const isDeliberate = deliberateStacking(snapshot, opts, overlapFloorPx);
   const hits = [];
   for (const siblings of groups.values()) {
     if (siblings.length < 2) continue;
@@ -184,7 +254,7 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
         if (a.display === 'inline' && b.display === 'inline') continue;
         const ix = Math.min(aRight, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
         const iy = Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y);
-        if (ix > overlapFloorPx && iy > overlapFloorPx) {
+        if (ix > overlapFloorPx && iy > overlapFloorPx && !isDeliberate(a, b)) {
           const [first, second] = a.id <= b.id ? [a, b] : [b, a];
           hits.push({
             a: first,
@@ -200,7 +270,6 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
   return hits;
 }
 
-const MAX_DEPTH = 64;
 // Glyphs do not fill their line: boxes of tightly set lines overlap by up to about a third.
 const SPILL_MIN_HEIGHT_RATIO = 0.35;
 
@@ -627,9 +696,26 @@ export function audit(snapshots, options = {}) {
       }
     }
 
+    // 9. TEXT_OCCLUDED (before UNINTENDED_OVERLAP, which leaves the same defect to it)
+    const hiddenText = isRuleEnabled('TEXT_OCCLUDED', opts.rules) ? detectHiddenText(snapshot, checkOpts) : [];
+    for (const h of hiddenText) {
+      const coveredPercent = Math.round((h.coveredPx / h.textPx) * 100);
+      findings.push({
+        kind: 'TEXT_OCCLUDED',
+        severity: severityOf('TEXT_OCCLUDED', opts.rules),
+        viewportId: vpId,
+        nodeId: h.node.id,
+        secondaryNodeId: h.cover.id,
+        message: `Text of ${h.node.id} is hidden behind ${h.cover.id} (${coveredPercent}% covered)`,
+        metrics: { coveredPx: h.coveredPx, textPx: h.textPx, coveredPercent },
+      });
+    }
+    const isReportedAsHidden = hiddenText.length > 0 ? hiddenTextLookup(snapshot, hiddenText) : () => false;
+
     // 2. UNINTENDED_OVERLAP
     if (isRuleEnabled('UNINTENDED_OVERLAP', opts.rules)) {
       for (const h of detectSiblingOverlaps(snapshot, checkOpts)) {
+        if (isReportedAsHidden(h.a, h.b)) continue;
         findings.push({
           kind: 'UNINTENDED_OVERLAP',
           severity: severityOf('UNINTENDED_OVERLAP', opts.rules),
@@ -645,6 +731,7 @@ export function audit(snapshots, options = {}) {
         });
       }
       for (const h of detectContentSpills(snapshot, checkOpts)) {
+        if (isReportedAsHidden(h.a, h.b)) continue;
         findings.push({
           kind: 'UNINTENDED_OVERLAP',
           severity: severityOf('UNINTENDED_OVERLAP', opts.rules),

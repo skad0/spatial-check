@@ -39,6 +39,8 @@ export interface SpatialNode {
   isPageWrapper?: boolean;
   /** Placed or moved by a CSS transform, like the track of a slider. */
   isTransformed?: boolean;
+  /** The element in front of this one's text, and how much of the text it hides. */
+  occludedBy?: { id: string; coveredPx: number; textPx: number };
   peerGroup: string | null;
   gridRow: number | null;
   gridCol: number | null;
@@ -51,6 +53,8 @@ export interface SpatialSnapshot {
   viewportWidthPx: number;
   viewportHeightPx: number;
   url?: string;
+  /** `occludedBy` was measured, so its absence means that the text is visible. */
+  measuresHiddenText?: boolean;
   nodes: SpatialNode[];
 }
 
@@ -62,7 +66,8 @@ export type AuditFindingKind =
   | 'GRID_ROW_CRUSH'
   | 'PEER_ASYMMETRY'
   | 'TARGET_TOO_SMALL'
-  | 'FORBIDDEN_TEXT';
+  | 'FORBIDDEN_TEXT'
+  | 'TEXT_OCCLUDED';
 
 export type DiffFindingKind =
   | 'OVERLAP'
@@ -102,6 +107,7 @@ export interface AuditOptions {
   clipTolPx?: number;
   noiseFloorPx?: number;
   peerAsymmetryPx?: number;
+  hiddenTextPx?: number;
   minTargetPx?: number | boolean | null;
   forbiddenText?: Array<RegExp | string | { pattern: string; flags?: string }> | RegExp | string | null;
   /** Kinds to check, or per kind: on, off, or on with this severity. */
@@ -122,6 +128,7 @@ export interface DiffOptions {
   tolerancePx?: number;
   clipTolPx?: number;
   peerAsymmetryPx?: number;
+  hiddenTextPx?: number;
   rules?: DiffFindingKind[] | Partial<Record<DiffFindingKind, RuleSetting>> | null;
   ignoreIds?: string[] | null;
 }

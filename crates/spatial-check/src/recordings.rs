@@ -327,6 +327,7 @@ fn diff_options(audit: &AuditOptions, kinds: Option<&Vec<String>>) -> DiffOption
         clip_tol_px: audit.clip_tol_px,
         overflow_tol_px: audit.tolerance_px,
         peer_asymmetry_px: audit.peer_asymmetry_px,
+        hidden_text_px: audit.hidden_text_px,
         ignore_ids: audit.ignore_ids.clone(),
         ignore_selectors: audit.ignore_selectors.clone(),
         rules: kinds.map(|k| RuleFilter::Only(k.clone())).or_else(|| audit.rules.clone()),

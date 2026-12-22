@@ -28,6 +28,8 @@ const LAYOUT_RULE_MAP = {
   'peer-symmetry': 'PEER_ASYMMETRY',
   'no-grid-crush': 'GRID_ROW_CRUSH',
   'no grid-crush': 'GRID_ROW_CRUSH',
+  'no-hidden-text': 'TEXT_OCCLUDED',
+  'no hidden-text': 'TEXT_OCCLUDED',
 };
 
 const ALL_LAYOUT_RULES = [
@@ -37,6 +39,7 @@ const ALL_LAYOUT_RULES = [
   'POPOVER_CLIP',
   'PEER_ASYMMETRY',
   'GRID_ROW_CRUSH',
+  'TEXT_OCCLUDED',
 ];
 
 const DIFF_RULE_MAP = {

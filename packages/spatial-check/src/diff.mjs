@@ -26,6 +26,7 @@ export const DEFAULT_DIFF_OPTIONS = Object.freeze({
   alignMaxDistPx: 64,
   noiseFloorPx: 3,
   overlapFloorPx: 2,
+  hiddenTextPx: DEFAULT_AUDIT_OPTIONS.hiddenTextPx,
   gapMinBeforePx: 8,
   minGapPx: 2,
   gapCollapseRatio: 0.5,

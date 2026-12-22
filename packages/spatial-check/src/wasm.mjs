@@ -78,7 +78,7 @@ function serializeOptions(options, patternSources) {
 
 const DIFF_WIRE_FIELDS = [
   'proximityMaxPx', 'perpOverlapMin', 'alignBeforeTolPx', 'alignMaxDistPx', 'noiseFloorPx', 'overlapFloorPx',
-  'gapMinBeforePx', 'minGapPx', 'gapCollapseRatio', 'tolerancePx', 'clipTolPx', 'peerAsymmetryPx',
+  'gapMinBeforePx', 'minGapPx', 'gapCollapseRatio', 'tolerancePx', 'clipTolPx', 'peerAsymmetryPx', 'hiddenTextPx',
   'rules', 'ignoreIds', 'ignoreSelectors',
 ];
 

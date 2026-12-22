@@ -45,6 +45,7 @@ fn snap(vp_id: &str, width: f64, height: f64, nodes: Vec<SpatialNode>) -> Spatia
         viewport_height_px: height,
         url: "http://127.0.0.1:3000/test".to_string(),
         nodes,
+        ..Default::default()
     }
 }
 

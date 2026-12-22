@@ -177,25 +177,27 @@ export function captureDomSnapshot(options = {}) {
 
   /**
    * Visible bounds of an element's text. With `deep`, includes text in descendants that were not
-   * captured as nodes of their own, but not what is hidden, out of flow, or clipped there.
+   * captured as nodes of their own, but not what is hidden, out of flow, or clipped there. With
+   * `perLine`, one box per line instead of one per text node.
    */
-  const textRects = (el, win, deep, clip) => {
+  const textRects = (el, win, deep, clip, perLine = false) => {
     const rects = [];
     for (const ch of el.childNodes || []) {
       if (ch.nodeType === 3 && ch.nodeValue.trim()) {
         const range = ch.ownerDocument.createRange();
         range.selectNodeContents(ch);
-        const b = range.getBoundingClientRect();
         const area = slotClip(ch, el, win, clip);
-        const visible = b.width > 0 && b.height > 0 ? intersect(b, area || UNBOUNDED) : null;
-        if (visible) rects.push(visible);
+        for (const b of perLine ? range.getClientRects() : [range.getBoundingClientRect()]) {
+          const visible = b.width > 0 && b.height > 0 ? intersect(b, area || UNBOUNDED) : null;
+          if (visible) rects.push(visible);
+        }
       } else if (ch.nodeType === 1 && (deep || boxless.has(ch)) && !SKIP.has(ch.tagName)) {
         const cs = win.getComputedStyle(ch);
         const isOutOfFlow = cs.position === 'absolute' || cs.position === 'fixed';
         if (isOutOfFlow || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
         const box = ch.getBoundingClientRect();
         if (cs.display !== 'contents' && isVisuallyHidden(cs, box)) continue;
-        rects.push(...textRects(ch, win, deep, cs.display === 'contents' ? clip : clipFor(cs, box, clip)));
+        rects.push(...textRects(ch, win, deep, cs.display === 'contents' ? clip : clipFor(cs, box, clip), perLine));
       }
     }
     return rects;
@@ -366,6 +368,102 @@ export function captureDomSnapshot(options = {}) {
     return clamps ? 'y' : null;
   };
 
+  const isSeeThrough = (color) => {
+    const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color)?.[1] ?? /\/\s*([\d.]+)\)/.exec(color)?.[1];
+    return !color || color === 'transparent' || (alpha !== undefined && parseFloat(alpha) < 0.9);
+  };
+  /** True when the box itself hides what is behind it. Shapes and scrims let text show through. */
+  const isOpaque = (el, cs) => {
+    if (parseFloat(cs.opacity) < 0.9 || (cs.mixBlendMode && cs.mixBlendMode !== 'normal')) return false;
+    if (cs.maskImage && cs.maskImage !== 'none') return false;
+    if (el.tagName === 'IMG') return el.complete && el.naturalWidth > 0;
+    if (el.tagName === 'VIDEO' || el.tagName === 'IFRAME') return true;
+    if (cs.backgroundClip === 'text') return false;
+    if (!isSeeThrough(cs.backgroundColor)) return true;
+    const image = cs.backgroundImage;
+    return Boolean(image) && image !== 'none' && (/url\(/.test(image) || !/rgba\(|transparent|\/\s*0?\.\d|\/\s*0\)/.test(image));
+  };
+
+  // Text and opaque boxes of the page's own document, for `findHiddenText`.
+  const texts = [];
+  const covers = [];
+  const SAMPLE_PX = 4;
+
+  /**
+   * Sets `occludedBy` on text that is painted behind another element. Boxes alone cannot tell which of
+   * two is in front, so the browser is asked what it hits along each line that an opaque box crosses.
+   */
+  const findHiddenText = () => {
+    if (texts.length === 0 || covers.length === 0 || typeof document.elementsFromPoint !== 'function') return;
+    covers.sort((a, b) => a.rect.top - b.rect.top);
+    const samples = [];
+    for (const text of texts) {
+      for (const line of text.lines) {
+        const xs = new Set();
+        for (const cover of covers) {
+          if (cover.rect.top >= line.bottom) break;
+          if (cover.layer !== text.layer || cover.rect.bottom <= line.top || cover.el === text.el) continue;
+          if (cover.el.contains(text.el) || text.el.contains(cover.el)) continue;
+          for (let x = line.left + SAMPLE_PX / 2; x < line.right; x += SAMPLE_PX) {
+            if (x > cover.rect.left && x < cover.rect.right) xs.add(x);
+          }
+        }
+        for (const x of xs) samples.push({ text, x, y: (line.top + line.bottom) / 2 });
+      }
+    }
+    if (samples.length === 0) return;
+
+    const coverOf = new Map(covers.map((c) => [c.el, c]));
+    const hiddenBy = ({ text, x, y }) => {
+      let found = null;
+      for (const hit of document.elementsFromPoint(x, y)) {
+        if (hit.contains(text.el) || text.el.contains(hit)) return found; // reached the text, or a box around it
+        const cover = coverOf.get(hit);
+        if (!found && cover && cover.layer === text.layer) found = cover;
+      }
+      return null; // never reached the text: inert, or outside the viewport
+    };
+    const record = (sample) => {
+      const cover = hiddenBy(sample);
+      if (cover) sample.text.hidden.set(cover, (sample.text.hidden.get(cover) || 0) + SAMPLE_PX);
+    };
+
+    // Hit testing skips `pointer-events: none` and sees only the viewport. Both are undone before the
+    // page gets to run again.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('*, *::before, *::after { pointer-events: auto !important }');
+    const sheets = [...document.adoptedStyleSheets]; // a copy: the property is a live list
+    const scroller = (top) => window.scrollTo({ left: scrollX, top, behavior: 'instant' });
+    try {
+      document.adoptedStyleSheets = [...sheets, sheet];
+      const inView = (y) => y >= 0 && y < window.innerHeight;
+      const below = [];
+      for (const s of samples) {
+        if (inView(s.y)) record(s);
+        else if (!s.text.anchored) below.push({ ...s, pageY: s.y + scrollY });
+      }
+      below.sort((a, b) => a.pageY - b.pageY);
+      for (let i = 0; i < below.length; ) {
+        // Leave room for a sticky header, which would be hit first but is not what hides the text.
+        scroller(Math.max(0, below[i].pageY - window.innerHeight / 4));
+        const top = window.scrollY;
+        const first = i;
+        for (; i < below.length && inView(below[i].pageY - top); i++) record({ ...below[i], y: below[i].pageY - top });
+        if (i === first) i++; // the page does not scroll that far
+      }
+    } finally {
+      document.adoptedStyleSheets = sheets;
+      if (window.scrollY !== scrollY || window.scrollX !== scrollX) scroller(scrollY);
+    }
+
+    for (const { node, lines, hidden } of texts) {
+      if (hidden.size === 0) continue;
+      const [cover, coveredPx] = [...hidden].sort((a, b) => b[1] - a[1])[0];
+      const textPx = round(lines.reduce((sum, l) => sum + l.right - l.left, 0));
+      node.occludedBy = { id: cover.node.id, coveredPx: Math.min(textPx, coveredPx), textPx };
+    }
+  };
+
   const authoredRowCache = new WeakMap();
 
   const walk = (el, parentId, parentEl, parentCs, parentRect, parentPath, offsetX, offsetY, ownerWin, context = {}) => {
@@ -470,6 +568,11 @@ export function captureDomSnapshot(options = {}) {
       textSnippet: '',
     };
     nodes.push(node);
+    // Dialogs, menus, floats and sticky bars cover the page on purpose, so only one layer is compared.
+    if (isFloating || isPopover || node.allowsOverlap) inherited.layer = id;
+    else inherited.layer = context.layer;
+    const isInPage = el.ownerDocument === document && typeof el.getRootNode === 'function' && el.getRootNode() === document;
+    if (isInPage && !node.ignored && r.width > 0 && r.height > 0 && isOpaque(el, cs)) covers.push({ node, el, rect: r, layer: inherited.layer });
 
     let emitted = 0;
     const elChildren = el.children ? Array.from(el.children) : [];
@@ -525,6 +628,10 @@ export function captureDomSnapshot(options = {}) {
       w: round(ink.right - ink.left),
       h: round(ink.bottom - ink.top),
     };
+    if (isInPage && ink && !matches(el, 'img,video,canvas,svg,iframe')) {
+      const lines = textRects(el, win, node.isLeaf, inherited.clip, true);
+      if (lines.length > 0) texts.push({ node, el, lines, layer: inherited.layer, anchored: inherited.anchored, hidden: new Map() });
+    }
     node.label = (
       (typeof el.getAttribute === 'function' && el.getAttribute('aria-label')) ||
       node.textSnippet ||
@@ -547,11 +654,14 @@ export function captureDomSnapshot(options = {}) {
     }
   }
 
+  findHiddenText();
+
   return {
     viewportId: opts.viewportId || `vp-${vpW}`,
     viewportWidthPx: vpW,
     viewportHeightPx: vpH,
     url: window.location.href,
+    measuresHiddenText: true,
     nodes,
   };
 }

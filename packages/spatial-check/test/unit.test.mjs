@@ -56,7 +56,7 @@ function makeSnap(nodes, overrides = {}) {
   };
 }
 
-describe('audit() — all 8 single-state rules', () => {
+describe('audit() — single-state rules', () => {
   it('1. detects HORIZONTAL_OVERFLOW and ignores contained or ignored nodes', () => {
     const snap = makeSnap([
       makeNode({ id: 'hero-cta', rect: { x: 20, y: 40, w: 420, h: 48 } }),

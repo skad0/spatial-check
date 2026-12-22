@@ -103,6 +103,15 @@ fn is_scroll_token(value: &str) -> bool {
     trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("scroll")
 }
 
+/// The element in front of a node's text, and how much of the text it hides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Occlusion {
+    pub id: String,
+    pub covered_px: f64,
+    pub text_px: f64,
+}
+
 /// A single visible rendered node captured from a UI runtime.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -166,6 +175,8 @@ pub struct SpatialNode {
     /// Placed or moved by a CSS transform, like the track of a slider.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_transformed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occluded_by: Option<Occlusion>,
     #[serde(default)]
     pub peer_group: Option<String>,
     #[serde(default)]
@@ -207,6 +218,7 @@ impl Default for SpatialNode {
             allows_overlap: false,
             is_page_wrapper: false,
             is_transformed: false,
+            occluded_by: None,
             peer_group: None,
             grid_row: None,
             grid_col: None,
@@ -269,6 +281,9 @@ pub struct SpatialSnapshot {
     pub viewport_height_px: f64,
     #[serde(default)]
     pub url: String,
+    /// `occluded_by` was measured, so its absence means that the text is visible.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub measures_hidden_text: bool,
     #[serde(default)]
     pub nodes: Vec<SpatialNode>,
 }
@@ -289,6 +304,7 @@ pub enum FindingKind {
     BreakpointOverflow,
     TargetTooSmall,
     ForbiddenText,
+    TextOccluded,
 }
 
 impl FindingKind {
@@ -306,6 +322,7 @@ impl FindingKind {
             Self::BreakpointOverflow => "BREAKPOINT_OVERFLOW",
             Self::TargetTooSmall => "TARGET_TOO_SMALL",
             Self::ForbiddenText => "FORBIDDEN_TEXT",
+            Self::TextOccluded => "TEXT_OCCLUDED",
         }
     }
 
@@ -378,6 +395,10 @@ fn default_peer_asymmetry_px() -> f64 {
     8.0
 }
 
+fn default_hidden_text_px() -> f64 {
+    8.0
+}
+
 /// One rule's switch: on, off, or on with a severity other than its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -425,6 +446,7 @@ impl AuditOptions {
             clip_tol_px: self.clip_tol_px,
             noise_floor_px: self.noise_floor_px,
             peer_asymmetry_px: self.peer_asymmetry_px,
+            hidden_text_px: self.hidden_text_px,
             ignore_ids: &self.ignore_ids,
             ignore_selectors: &self.ignore_selectors,
         }
@@ -443,6 +465,7 @@ impl DiffOptions {
             clip_tol_px: self.clip_tol_px,
             noise_floor_px: self.noise_floor_px,
             peer_asymmetry_px: self.peer_asymmetry_px,
+            hidden_text_px: self.hidden_text_px,
             ignore_ids: &self.ignore_ids,
             ignore_selectors: &self.ignore_selectors,
         }
@@ -503,6 +526,8 @@ pub struct AuditOptions {
     pub noise_floor_px: f64,
     #[serde(default = "default_peer_asymmetry_px")]
     pub peer_asymmetry_px: f64,
+    #[serde(default = "default_hidden_text_px")]
+    pub hidden_text_px: f64,
     #[serde(default)]
     pub min_target_px: Option<f64>,
     /// Regex patterns. JSON also accepts `{ pattern, flags }`, the wire form of a JS RegExp.
@@ -527,6 +552,7 @@ impl Default for AuditOptions {
             clip_tol_px: default_clip_tol_px(),
             noise_floor_px: default_noise_floor_px(),
             peer_asymmetry_px: default_peer_asymmetry_px(),
+            hidden_text_px: default_hidden_text_px(),
             min_target_px: None,
             forbidden_text: Vec::new(),
             ignore_ids: Vec::new(),
@@ -592,6 +618,8 @@ pub struct DiffOptions {
     pub overflow_tol_px: f64,
     #[serde(default = "default_peer_asymmetry_px")]
     pub peer_asymmetry_px: f64,
+    #[serde(default = "default_hidden_text_px")]
+    pub hidden_text_px: f64,
     /// Exact node ids to skip.
     #[serde(default)]
     pub ignore_ids: Vec<String>,
@@ -618,6 +646,7 @@ impl Default for DiffOptions {
             clip_tol_px: default_clip_tol_px(),
             overflow_tol_px: default_tolerance_px(),
             peer_asymmetry_px: default_peer_asymmetry_px(),
+            hidden_text_px: default_hidden_text_px(),
             ignore_ids: Vec::new(),
             ignore_selectors: Vec::new(),
             rules: None,

@@ -10,8 +10,8 @@ use regex::Regex;
 use serde_json::json;
 
 use crate::detect::{
-    container_clips, content_spills, grid_row_crushes, horizontal_overflows, peer_asymmetries, popover_clips,
-    sibling_overlaps,
+    container_clips, content_spills, grid_row_crushes, hidden_text, hides_text, horizontal_overflows,
+    peer_asymmetries, popover_clips, sibling_overlaps,
 };
 use crate::model::{
     AuditOptions, Finding, FindingKind, ReportMode, SpatialReport, SpatialSnapshot, finding,
@@ -130,8 +130,25 @@ fn audit_snapshot(
         }
     }
 
+    // Before UnintendedOverlap, which leaves the same defect to it.
+    let hidden = if on(FindingKind::TextOccluded) { hidden_text(snapshot, &limits) } else { Vec::new() };
+    for h in &hidden {
+        let percent = (h.covered / h.text * 100.0 + 0.5).floor();
+        out.push(finding(
+            FindingKind::TextOccluded,
+            vp,
+            &h.node.id,
+            Some(&h.cover.id),
+            format!("Text of {} is hidden behind {} ({percent}% covered)", h.node.id, h.cover.id),
+            json!({ "coveredPx": h.covered, "textPx": h.text, "coveredPercent": percent }),
+        ));
+    }
+
     if on(FindingKind::UnintendedOverlap) {
         for h in sibling_overlaps(snapshot, &limits) {
+            if hides_text(snapshot, &hidden, h.a, h.b) {
+                continue;
+            }
             out.push(finding(
                 FindingKind::UnintendedOverlap,
                 vp,
@@ -142,6 +159,9 @@ fn audit_snapshot(
             ));
         }
         for h in content_spills(snapshot, &limits) {
+            if hides_text(snapshot, &hidden, h.a, h.b) {
+                continue;
+            }
             out.push(finding(
                 FindingKind::UnintendedOverlap,
                 vp,

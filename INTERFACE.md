@@ -55,6 +55,7 @@ The JSON shared by the probe, both engines, the drivers and recordings. To check
 - `clipIntent` (`"x"`, `"y"`, `"both"`) marks content cut on purpose by `text-overflow: ellipsis`, line clamping or `clip-path`; `CONTAINER_CLIP` skips that axis.
 - `allowsOverlap` marks floats, sticky elements and inline text wrapped over several lines, whose bounding boxes legitimately intersect siblings.
 - `isPageWrapper: true` marks a box that holds all in-flow content of `body`, spans the viewport and has `overflow-x: hidden` or `clip`. It is absent on every other element. Such a box does not contain its contents sideways: what passes the edge of the viewport is `HORIZONTAL_OVERFLOW`. `inkRect` is not cut at its sides.
+- `occludedBy: { id, coveredPx, textPx }` names the opaque element in front of this one's text, with the length of text it hides and the length of all its lines. A snapshot with `measuresHiddenText: true` has this wherever text is hidden. Without that mark, text on top of a picture cannot be told from text behind it, and both are `UNINTENDED_OVERLAP`.
 - `isTransformed: true` marks a box placed or moved by a CSS transform. It is absent on every other element.
 - `gridRowTrackPx` is set only when every row the item spans has a fixed authored size. `auto`, `fr` and `minmax()` rows grow with their content and cannot be crushed.
 - An automatic `peerGroup` holds in-flow items of a row or grid with the same tag, first class and width (within 2%). `data-spatial-peer-group` groups items regardless of width.

@@ -15,6 +15,7 @@ Sizes are CSS pixels. Thresholds are options with the names shown; the defaults 
 | `GRID_ROW_CRUSH` | A grid item is taller than its fixed-height row | `noiseFloorPx` 3 |
 | `PEER_ASYMMETRY` | Similar items in one row differ in height | `peerAsymmetryPx` 8 |
 | `TARGET_TOO_SMALL` | A control is smaller than the minimum on either side | off until you set `minTargetPx` |
+| `TEXT_OCCLUDED` | Text is [hidden behind another element](#text-in-front-and-behind) | `hiddenTextPx` 8, along the line |
 | `FORBIDDEN_TEXT` | Visible text matches a pattern you forbid | off until you set `forbiddenText` |
 
 ### What they ignore on purpose
@@ -26,6 +27,14 @@ These look like defects but are normal, so they are not reported:
 - **Clipping:** `text-overflow: ellipsis`, line clamping, `clip-path`, and visually hidden (`sr-only`) content.
 - **Grid rows:** `auto`, `fr` and `minmax()` rows, which grow with their content. Items placed on named lines are not checked.
 - **Peers:** items with different widths, such as a thumbnail beside its text.
+
+### Text in front and behind
+
+Text placed on top of a photo and text hidden behind it have the same boxes. The probe therefore asks the browser which one is in front, and reports only text that an opaque background, image or video covers. The finding names both elements, and replaces `UNINTENDED_OVERLAP` for the same pair.
+
+Text on top is accepted when its box lies inside the other one. Two cards that partly overlap are still `UNINTENDED_OVERLAP`, even if all their text can be read.
+
+Not reported: text under see-through boxes, and under dialogs, menus, floats, sticky bars and anything positioned `absolute` or `fixed`. Text inside a shadow root or an iframe is not checked. Native drivers cannot tell which element is in front and report the rule as skipped.
 
 ### Page wrappers
 
