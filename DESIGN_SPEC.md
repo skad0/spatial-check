@@ -56,4 +56,6 @@ The [decision registry](docs/decisions/DECISIONS.md) has the full list.
 | `npm --workspace examples/react-app test` | The published workflow, end to end |
 | `cargo test` | Rust engine and recordings |
 
+`node scripts/benchmark.mjs` audits a list of public sites, where most findings are false alarms. Run it with `--save` before changing a rule and with `--compare` after, and review what is new.
+
 The native drivers are tested with recorded trees only. No device or simulator runs in CI.
