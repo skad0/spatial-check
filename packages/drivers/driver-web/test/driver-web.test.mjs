@@ -150,8 +150,7 @@ describe('@spatial-check/driver-web — Playwright + CDP AppDriver', () => {
     const shadowBtn = {
       nodeType: 1,
       tagName: 'BUTTON',
-      innerText: 'Shadow Pay',
-      children: [],
+      childNodes: [{ nodeType: 3, nodeValue: 'Shadow Pay' }],
       getAttribute: () => null,
       getBoundingClientRect: () => ({ width: 100, height: 36 }),
       _cs: { display: 'inline-block', visibility: 'visible', opacity: '1' },
@@ -159,14 +158,13 @@ describe('@spatial-check/driver-web — Playwright + CDP AppDriver', () => {
     const host = {
       nodeType: 1,
       tagName: 'X-PAY',
-      innerText: '',
-      children: [],
-      shadowRoot: { children: [shadowBtn] },
+      childNodes: [],
+      shadowRoot: { childNodes: [shadowBtn] },
       getAttribute: () => null,
       getBoundingClientRect: () => ({ width: 200, height: 60 }),
       _cs: { display: 'block', visibility: 'visible', opacity: '1' },
     };
-    const fakeDoc = { body: { nodeType: 1, tagName: 'BODY', children: [host], getBoundingClientRect: () => ({ width: 800, height: 600 }), _cs: { display: 'block', visibility: 'visible', opacity: '1' } } };
+    const fakeDoc = { body: { nodeType: 1, tagName: 'BODY', childNodes: [host], getBoundingClientRect: () => ({ width: 800, height: 600 }), _cs: { display: 'block', visibility: 'visible', opacity: '1' } } };
     const fakeWin = { getComputedStyle: (el) => el._cs };
     const standalone = new Function('window', 'document', `return (${captureSemanticTree.toString()});`)(fakeWin, fakeDoc);
     const nodes = standalone();

@@ -1,6 +1,9 @@
 import type { AuditFindingKind, DiffFindingKind, SpatialReport, SpatialSnapshot } from '@spatial-check/core';
 
 export interface SemanticNode {
+  id?: string;
+  /** Nearest enclosing semantic node. Lets `menu ["Edit"]` require the item inside the menu. */
+  parentId?: string | null;
   role?: string | null;
   name?: string;
   label?: string;

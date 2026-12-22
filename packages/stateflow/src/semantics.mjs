@@ -18,7 +18,10 @@ function nodeMatchesRole(node, expectedRole) {
   const role = norm(node.role);
   const want = norm(expectedRole);
   if (role === want) return true;
-  if (want === 'input' && (role === 'textbox' || role === 'searchbox' || role === 'combobox')) return true;
+  // `textbox` / `input` are what authors call any typed field, whatever its exact ARIA role.
+  if (want === 'textbox' && (role === 'searchbox' || role === 'spinbutton')) return true;
+  if (want === 'input' && ['textbox', 'searchbox', 'spinbutton', 'combobox'].includes(role)) return true;
+  if (want === 'text' && !role) return true;
   if (want === 'dialog' && (role === 'alertdialog' || role === 'dialog')) return true;
   return false;
 }
@@ -33,6 +36,18 @@ function describeTarget(target) {
   return String(target.raw || JSON.stringify(target));
 }
 
+/** Nodes inside `container`, or null when the driver does not report parent links. */
+function descendantsOf(container, nodes) {
+  if (container.id === undefined || !nodes.some((n) => n.parentId !== undefined)) return null;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return nodes.filter((n) => {
+    for (let cur = byId.get(n.parentId), guard = 0; cur && guard < 256; cur = byId.get(cur.parentId), guard++) {
+      if (cur === container) return true;
+    }
+    return false;
+  });
+}
+
 function targetIsVisible(target, visibleNodes) {
   if (!target) return { matched: false, detail: 'empty target' };
 
@@ -42,15 +57,15 @@ function targetIsVisible(target, visibleNodes) {
     if (containers.length === 0) {
       return { matched: false, detail: `no visible ${target.role} container found` };
     }
-    const missing = [];
-    for (const item of target.items) {
-      const found = visibleNodes.some((n) => nodeMatchesText(n, item));
-      if (!found) missing.push(item);
+    // One container must hold every item; report the closest candidate otherwise.
+    let missing = target.items;
+    for (const container of containers) {
+      const scope = [container, ...(descendantsOf(container, visibleNodes) || visibleNodes)];
+      const absent = target.items.filter((item) => !scope.some((n) => nodeMatchesText(n, item)));
+      if (absent.length === 0) return { matched: true };
+      if (absent.length < missing.length) missing = absent;
     }
-    if (missing.length > 0) {
-      return { matched: false, detail: `${target.role} missing visible item(s): ${missing.join(', ')}` };
-    }
-    return { matched: true };
+    return { matched: false, detail: `${target.role} missing visible item(s): ${missing.join(', ')}` };
   }
 
   // Role + accessible name (e.g. `button "Pay now"`)

@@ -77,7 +77,7 @@ export function macosAxToSpatial(axTree, meta = {}) {
     return n === 0 ? base : `${base}#${n + 1}`;
   }
 
-  function walk(item, parentId, parentPath, idx, isRoot) {
+  function walk(item, parentId, parentPath, idx, isRoot, semanticParentId = null) {
     if (!item || typeof item !== 'object') return 0;
     if (item.AXHidden === true) return 0;
 
@@ -133,6 +133,7 @@ export function macosAxToSpatial(axTree, meta = {}) {
     if (role || text) {
       semanticNodes.push({
         id,
+        parentId: semanticParentId,
         role,
         name: label || item.AXIdentifier || text || id,
         label,
@@ -145,7 +146,7 @@ export function macosAxToSpatial(axTree, meta = {}) {
     let emitted = 0;
     const children = Array.isArray(item.AXChildren) ? item.AXChildren : [];
     for (let i = 0; i < children.length; i++) {
-      emitted += walk(children[i], id, id, i, false);
+      emitted += walk(children[i], id, id, i, false, role || text ? id : semanticParentId);
     }
     node.isLeaf = emitted === 0;
     return 1;
@@ -189,7 +190,7 @@ export function windowsUiaToSpatial(uiaTree, meta = {}) {
     return n === 0 ? base : `${base}#${n + 1}`;
   }
 
-  function walk(item, parentId, parentPath, idx, isRoot) {
+  function walk(item, parentId, parentPath, idx, isRoot, semanticParentId = null) {
     if (!item || typeof item !== 'object' || item.IsOffscreen === true) return 0;
 
     const br = item.BoundingRectangle || {};
@@ -243,6 +244,7 @@ export function windowsUiaToSpatial(uiaTree, meta = {}) {
     if (node.role || text) {
       semanticNodes.push({
         id,
+        parentId: semanticParentId,
         role: node.role,
         name: name || item.AutomationId || id,
         label: name,
@@ -255,7 +257,7 @@ export function windowsUiaToSpatial(uiaTree, meta = {}) {
     let emitted = 0;
     const children = Array.isArray(item.Children) ? item.Children : [];
     for (let i = 0; i < children.length; i++) {
-      emitted += walk(children[i], id, id, i, false);
+      emitted += walk(children[i], id, id, i, false, node.role || text ? id : semanticParentId);
     }
     node.isLeaf = emitted === 0;
     return 1;

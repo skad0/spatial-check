@@ -67,9 +67,9 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 | `-> <trigger> => <TargetState>` | Outgoing transition edge(s). |
 
 ### Target Selectors (used in `see`, `not see`, and actions)
-- **Plain text:** `"Order summary"` — matches visible text, label, placeholder, or accessible name.
-- **Role + name:** `button "Pay now"`, `dialog "Delete?"`, `heading "Billing"`, `link "Docs"`, `textbox "Email"`, `menuitem "Delete"`, `tab "Billing"`.
-- **Container role + items:** `menu ["Edit", "Delete"]`, `list ["Item 1", "Item 2"]` — asserts the container role AND every listed item are visible.
+- **Plain text:** `"Order summary"` — matches visible text (in the page, open shadow roots, and same-origin iframes), label, placeholder, or accessible name.
+- **Role + name:** `button "Pay now"`, `dialog "Delete?"`, `heading "Billing"`, `link "Docs"`, `textbox "Email"`, `menuitem "Delete"`, `tab "Billing"`. Names come from `aria-labelledby`, `aria-label`, `<label>`, or content; `textbox` also matches search and number inputs.
+- **Container role + items:** `menu ["Edit", "Delete"]`, `list ["Item 1", "Item 2"]` — asserts that one visible container with that role holds every listed item.
 - Unknown roles and unquoted `see` text are syntax errors, so a typo cannot silently pass a `not see`.
 - **Backdrop:** `outside` — clicks/taps outside open menus/dialogs (`(2, 2)`).
 

@@ -6,50 +6,143 @@ import { TIER2_AUDIT_RULES } from '@spatial-check/stateflow/driver';
 
 /**
  * Self-contained in-page semantic/ARIA tree observer (zero external closures).
- * Walks visible elements including open shadow roots for `see` / `not see` assertions.
+ *
+ * Returns a root node holding all visible text, then one node per visible element with a role or
+ * ARIA label. `parentId` points at the nearest such ancestor. Covers open shadow roots and
+ * same-origin iframes.
  */
 export function captureSemanticTree() {
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'META', 'LINK', 'HEAD', 'TITLE']);
   const TAG_ROLES = {
     h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
     button: 'button', a: 'link', nav: 'navigation', header: 'banner', footer: 'contentinfo',
-    main: 'main', ul: 'list', ol: 'list', li: 'listitem', dialog: 'dialog', form: 'form',
-    input: 'textbox', textarea: 'textbox', select: 'combobox', img: 'img',
+    main: 'main', aside: 'complementary', article: 'article', ul: 'list', ol: 'list', menu: 'list', li: 'listitem',
+    dialog: 'dialog', form: 'form', textarea: 'textbox', img: 'img', option: 'option', progress: 'progressbar',
+    output: 'status', table: 'table', tr: 'row', td: 'cell', th: 'columnheader',
   };
+  const INPUT_ROLES = {
+    checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox',
+    button: 'button', submit: 'button', reset: 'button', image: 'button',
+  };
+  const CONTROLS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
   const out = [];
 
-  const walk = (el, win) => {
-    if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return;
-    const cs = win.getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return;
-    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return;
+  const clean = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+  const attr = (el, name) => (typeof el.getAttribute === 'function' && el.getAttribute(name)) || '';
 
-    const r = el.getBoundingClientRect();
-    const visible = r.width > 0 || r.height > 0;
-    const tag = el.tagName.toLowerCase();
-    const role = (el.getAttribute && el.getAttribute('role')) || TAG_ROLES[tag] || null;
-    const ariaLabel = (el.getAttribute && el.getAttribute('aria-label')) || '';
-    const placeholder = (el.getAttribute && el.getAttribute('placeholder')) || '';
-    const alt = (el.getAttribute && el.getAttribute('alt')) || '';
-    const directText = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 240);
-
-    if (visible && (role || ariaLabel || directText)) {
-      out.push({
-        role,
-        name: ariaLabel || directText || placeholder || alt,
-        label: ariaLabel || placeholder || alt || directText,
-        text: directText,
-        visible: true,
-      });
-    }
-
-    for (const ch of Array.from(el.children || [])) walk(ch, win);
-    if (el.shadowRoot && el.shadowRoot.children) {
-      for (const ch of Array.from(el.shadowRoot.children)) walk(ch, win);
-    }
+  const roleOf = (el, tag) => {
+    const explicit = attr(el, 'role').trim().split(/\s+/)[0];
+    if (explicit) return explicit;
+    if (tag === 'input') return INPUT_ROLES[(attr(el, 'type') || 'text').toLowerCase()] || 'textbox';
+    if (tag === 'select') return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+    return TAG_ROLES[tag] || null;
   };
 
-  if (document.body) walk(document.body, window);
+  // Text of a <label>, without the options or value of a control nested inside it.
+  const labelText = (node) => {
+    let text = '';
+    for (const child of Array.from(node.childNodes || [])) {
+      if (child.nodeType === 3) text += child.nodeValue;
+      else if (child.nodeType === 1 && !CONTROLS.has(child.tagName)) text += ` ${labelText(child)} `;
+    }
+    return text;
+  };
+
+  const authoredName = (el, tag) => {
+    const ids = attr(el, 'aria-labelledby').split(/\s+/).filter(Boolean);
+    if (ids.length > 0 && typeof el.getRootNode === 'function') {
+      const scope = el.getRootNode();
+      const named = clean(ids.map((id) => scope.getElementById?.(id)?.textContent || '').join(' '));
+      if (named) return named;
+    }
+    const aria = clean(attr(el, 'aria-label'));
+    if (aria) return aria;
+    const type = tag === 'input' ? attr(el, 'type').toLowerCase() : '';
+    if (type === 'button' || type === 'submit' || type === 'reset') {
+      return clean(el.value) || (type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '');
+    }
+    if (el.labels && el.labels.length > 0) {
+      const labelled = clean(Array.from(el.labels).map(labelText).join(' '));
+      if (labelled) return labelled;
+    }
+    return '';
+  };
+
+  /**
+   * Visits an element and returns what it contributes to its ancestors: `text` is what a user sees,
+   * `name` is what assistive technology reads (no aria-hidden content).
+   */
+  const walk = (el, win, parentId, hiddenFromAt) => {
+    const nothing = { text: '', name: '' };
+    if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return nothing;
+    const cs = win.getComputedStyle(el);
+    if (cs.display === 'none' || parseFloat(cs.opacity) === 0) return nothing;
+    const isContents = cs.display === 'contents';
+    // False for content the browser skips, e.g. inside a closed <details>.
+    if (!isContents && typeof el.checkVisibility === 'function' && !el.checkVisibility()) return nothing;
+
+    const tag = el.tagName.toLowerCase();
+    const r = el.getBoundingClientRect();
+    // `visibility` can be turned back on by a descendant, so only this element's own content is hidden.
+    const isShown = cs.visibility !== 'hidden' && cs.visibility !== 'collapse' && (isContents || r.width > 0 || r.height > 0);
+    const isAtHidden = hiddenFromAt || attr(el, 'aria-hidden') === 'true';
+    const role = roleOf(el, tag);
+    const ariaName = authoredName(el, tag);
+
+    let node = null;
+    if (isShown && !isAtHidden && (role || ariaName)) {
+      node = { id: `s${out.length}`, parentId, role, name: '', label: '', text: '', visible: true };
+      out.push(node);
+    }
+    const scopeId = node ? node.id : parentId;
+
+    let text = '';
+    let name = '';
+    const add = (part) => {
+      text += part.text;
+      name += part.name;
+    };
+    if (tag === 'select') {
+      const chosen = Array.from(el.selectedOptions || []).map((o) => o.textContent).join(' ');
+      if (isShown) add({ text: chosen, name: '' });
+    } else if (tag !== 'textarea') {
+      const children = [...Array.from(el.shadowRoot?.childNodes || []), ...Array.from(el.childNodes || [])];
+      const isClosed = tag === 'details' && !el.open;
+      for (const child of children) {
+        if (isClosed && child.tagName !== 'SUMMARY') continue;
+        if (child.nodeType === 3) {
+          if (cs.visibility !== 'hidden') add({ text: isShown ? child.nodeValue : '', name: child.nodeValue });
+        } else {
+          add(walk(child, win, scopeId, isAtHidden));
+        }
+      }
+      if (tag === 'iframe') {
+        try {
+          const doc = el.contentDocument;
+          if (doc && doc.body && el.contentWindow) add(walk(doc.body, el.contentWindow, scopeId, isAtHidden));
+        } catch {
+          // Cross-origin iframe: not observable from this page.
+        }
+      }
+    }
+
+    if (node) {
+      const placeholder = clean(attr(el, 'placeholder'));
+      const alt = clean(attr(el, 'alt'));
+      node.text = clean(text);
+      node.name = ariaName || clean(name) || alt || placeholder || clean(attr(el, 'title'));
+      node.label = ariaName || placeholder || alt || node.text;
+    }
+    const inline = isContents || String(cs.display || '').startsWith('inline');
+    const pad = inline && tag !== 'br' ? '' : ' ';
+    return { text: `${pad}${text}${pad}`, name: isAtHidden ? '' : `${pad}${ariaName || name}${pad}` };
+  };
+
+  if (!document.body) return out;
+  const page = { id: 'page', parentId: null, role: null, name: '', label: '', text: '', visible: true };
+  out.push(page);
+  page.text = clean(walk(document.body, window, page.id, false).text);
+  page.name = page.text;
   return out;
 }
 

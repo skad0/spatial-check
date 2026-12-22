@@ -99,7 +99,7 @@ export function iosTreeToSpatial(tree, meta = {}) {
     return peers.length >= 2 ? `${parentId || 'root'}:${shortType(item.type)}` : null;
   }
 
-  function walk(item, parentId, parentItem, parentPath, siblingIdx) {
+  function walk(item, parentId, parentItem, parentPath, siblingIdx, semanticParentId = null) {
     if (!item || typeof item !== 'object') return 0;
     if (item.isVisible === false || item.hidden === true || item.alpha === 0) return 0;
 
@@ -169,6 +169,7 @@ export function iosTreeToSpatial(tree, meta = {}) {
     if (role || text) {
       semanticNodes.push({
         id,
+        parentId: semanticParentId,
         role,
         name: label || item.name || text || id,
         label,
@@ -181,7 +182,7 @@ export function iosTreeToSpatial(tree, meta = {}) {
     let emitted = 0;
     const children = Array.isArray(item.children) ? item.children : [];
     for (let i = 0; i < children.length; i++) {
-      emitted += walk(children[i], id, item, id, i);
+      emitted += walk(children[i], id, item, id, i, role || text ? id : semanticParentId);
     }
     spatialNode.isLeaf = emitted === 0;
     return 1;

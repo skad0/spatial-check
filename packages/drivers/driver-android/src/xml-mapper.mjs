@@ -140,7 +140,7 @@ export function androidXmlToSpatial(xml, meta = {}) {
     return null;
   }
 
-  function walk(xmlNode, parentId, parentXmlNode, parentPath, siblingIndex) {
+  function walk(xmlNode, parentId, parentXmlNode, parentPath, siblingIndex, semanticParentId = null) {
     if (xmlNode.tag === 'hierarchy') {
       xmlNode.children.forEach((ch, idx) => walk(ch, null, null, '', idx));
       return 0;
@@ -207,6 +207,7 @@ export function androidXmlToSpatial(xml, meta = {}) {
     if (role || text) {
       semanticNodes.push({
         id,
+        parentId: semanticParentId,
         role,
         name: attrs['content-desc'] || text || id,
         label: attrs['content-desc'] || text || '',
@@ -218,7 +219,7 @@ export function androidXmlToSpatial(xml, meta = {}) {
 
     let emitted = 0;
     xmlNode.children.forEach((ch, idx) => {
-      emitted += walk(ch, id, xmlNode, id, idx);
+      emitted += walk(ch, id, xmlNode, id, idx, role || text ? id : semanticParentId);
     });
     spatialNode.isLeaf = emitted === 0;
     return 1;
