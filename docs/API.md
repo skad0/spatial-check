@@ -26,10 +26,22 @@ import { auditPage, capture, runJourney, spatialMatchers } from '@spatial-check/
 | `height` | `900` | For viewports given as widths |
 | `ignoreSelectors` | | Elements to skip, with their contents |
 | `rootSelector` | whole page | Measure only this subtree |
+| `beforeCapture` | | `async (page, { id, width, height })`, called at each viewport after the resize and before measuring |
+
+Use `beforeCapture` to prepare the page at each width, or to read more from the same layout:
+
+```js
+await capture(page, {
+  viewports: [1280, 390],
+  async beforeCapture(page, viewport) {
+    if (viewport.width < 640) await page.getByRole('button', { name: 'Close banner' }).click();
+  },
+});
+```
 
 `auditPage` also takes the [audit options](#the-engine).
 
-**`runJourney(page, { steps, ...options })`** audits a sequence of steps. Each step has a `name`, an optional `act(page)`, and `diffFromPrev: true` to compare with the step before.
+**`runJourney(page, { steps, ...options })`** audits a sequence of steps. Each step has a `name`, an optional `act(page)`, and `diffFromPrev: true` to compare with the step before. It takes the capture options too.
 
 **`spatialMatchers`** for `expect.extend()`:
 

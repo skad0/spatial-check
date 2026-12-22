@@ -62,8 +62,14 @@ export async function settleLayout(page) {
  * whose size Playwright does not manage (`viewport: null`, CDP connections) are resized with a CDP
  * override. That override is not used otherwise: clearing it also drops a size set earlier with
  * `page.setViewportSize()`.
+ *
+ * `beforeCapture(page, viewport)` runs at each viewport once the page has settled at its new size.
  */
 export async function capture(page, options = {}) {
+  const { beforeCapture } = options;
+  if (beforeCapture !== undefined && typeof beforeCapture !== 'function') {
+    throw new TypeError('capture: beforeCapture must be a function');
+  }
   const height = options.height ?? 900;
   const viewports = normalizeViewports(options.viewports, height);
   const rootSelector = options.rootSelector;
@@ -104,6 +110,10 @@ export async function capture(page, options = {}) {
         await page.setViewportSize(current);
       }
       await settleLayout(page);
+      if (beforeCapture) {
+        await beforeCapture(page, vp);
+        await settleLayout(page);
+      }
       const snap = await page.evaluate(captureDomSnapshot, {
         viewportId: vp.id,
         viewportWidthPx: vp.width,
@@ -145,6 +155,7 @@ export async function runJourney(page, options = {}) {
     height,
     rootSelector: options.rootSelector,
     ignoreSelectors: options.ignoreSelectors,
+    beforeCapture: options.beforeCapture,
   };
 
   const results = [];

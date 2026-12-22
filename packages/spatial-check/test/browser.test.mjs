@@ -261,6 +261,39 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     }
   });
 
+  it('runs beforeCapture at each viewport, measures its effect, and restores the size if it throws', async () => {
+    const banner = '<div id="page"><div id="banner" style="width: 900px; height: 40px">Cookies</div></div>';
+    const own = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    try {
+      const calls = [];
+      const beforeCapture = async (p, viewport) => {
+        calls.push([viewport, await p.evaluate(() => innerWidth)]);
+        // The animation has to finish before measuring: the layout settles again after the hook.
+        await p.evaluate(() => document.querySelector('#banner').animate([{ width: '900px' }, { width: '100px' }], { duration: 150, fill: 'forwards' }));
+      };
+      const expected = [[{ id: 'desktop-1280', width: 1280, height: 900 }, 1280], [{ id: 'phone', width: 390, height: 800 }, 390]];
+      const viewports = [1280, { id: 'phone', width: 390, height: 800 }];
+
+      await own.setContent(banner);
+      assert.equal((await auditPage(own, { viewports })).ok, false, 'overflows without the hook');
+      const snapshots = await capture(own, { viewports, beforeCapture });
+      assert.deepEqual(calls.splice(0), expected);
+      assert.deepEqual(snapshots.map((s) => s.nodes.find((n) => n.id === '#banner').rect.w), [100, 100]);
+
+      await own.setContent(banner);
+      assert.equal((await spatialMatchers.toPassSpatialAudit(own, { viewports, beforeCapture })).pass, true);
+      assert.deepEqual(calls.splice(0), expected);
+      assert.equal((await runJourney(own, { viewports, beforeCapture, steps: [{ name: 'a' }, { name: 'b' }] })).ok, true);
+      assert.equal(calls.length, 4);
+
+      await assert.rejects(capture(own, { viewports, beforeCapture: () => { throw new Error('hook failed'); } }), /hook failed/);
+      assert.deepEqual(own.viewportSize(), { width: 1000, height: 700 });
+      await assert.rejects(capture(own, { beforeCapture: 'close banner' }), /beforeCapture must be a function/);
+    } finally {
+      await own.close();
+    }
+  });
+
   it('captures boxes under display:contents, hidden parents and empty wrappers, and compares body-level siblings', async () => {
     const inspect = async (html, options = {}) => {
       await page.setContent(`<style>* { margin: 0 }</style>${html}`);

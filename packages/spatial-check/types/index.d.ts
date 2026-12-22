@@ -143,6 +143,8 @@ export interface CaptureOptions {
   height?: number;
   rootSelector?: string;
   ignoreSelectors?: string[];
+  /** Runs at each viewport after the resize and before measuring, e.g. to close a phone-only banner. */
+  beforeCapture?: (page: any, viewport: Required<ViewportSpec>) => Promise<void> | void;
 }
 
 export interface AuditPageOptions extends CaptureOptions, AuditOptions {}
