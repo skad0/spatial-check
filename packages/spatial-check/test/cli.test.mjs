@@ -96,10 +96,12 @@ describe('CLI (cli.mjs) & Packaging Cleanliness', () => {
   it('audit passes --wait-for, --ignore, respects --fail-on, and formats json/compact/table', async () => {
     const waited = [];
     let receivedIgnore = null;
+    let receivedIds = null;
     const launchBrowser = makeFakeBrowser({
       onWaitFor: (sel) => waited.push(sel),
       nodesByWidth: (w, arg) => {
         receivedIgnore = arg.ignoreSelectors;
+        receivedIds = arg.idAttributes;
         return w === 390
           ? [{ id: 'wide', parentId: 'root', rect: { x: 10, y: 10, w: 450, h: 40 }, isLeaf: true }]
           : [{ id: 'ok', parentId: 'root', rect: { x: 10, y: 10, w: 200, h: 40 }, isLeaf: true }];
@@ -109,12 +111,13 @@ describe('CLI (cli.mjs) & Packaging Cleanliness', () => {
     const out = makeBufferStream();
     const err = makeBufferStream();
     const code = await runCli(
-      ['audit', 'http://localhost:3000', '--viewports', '1280,390', '--wait-for', '#app', '--ignore', '.skip', '--compact'],
+      ['audit', 'http://localhost:3000', '--viewports', '1280,390', '--wait-for', '#app', '--ignore', '.skip', '--id-attributes', 'id,data-x', '--compact'],
       { stdout: out, stderr: err, launchBrowser },
     );
     assert.equal(code, 1);
     assert.deepEqual(waited, ['#app']);
     assert.deepEqual(receivedIgnore, ['.skip']);
+    assert.deepEqual(receivedIds, ['id', 'data-x']);
     const compact = JSON.parse(out.text());
     assert.equal(compact.ok, false);
     assert.equal(compact.findings[0].k, 'HORIZONTAL_OVERFLOW');
@@ -214,6 +217,7 @@ describe('CLI (cli.mjs) & Packaging Cleanliness', () => {
       [['audit', 'http://x', '--min-traget', '44'], /unknown flag --min-traget for "audit".*--min-target/],
       [['audit', 'http://x', '--height', 'abc'], /--height requires a positive number/],
       [['audit', 'http://x', '--viewports', '1280,wide'], /--viewports requires comma-separated/],
+      [['capture', 'http://x', '--id-attributes', 'id,'], /--id-attributes requires comma-separated attribute names/],
       [['audit', 'http://x', '--json=false'], /--json does not take a value/],
       [['audit', 'http://x', '--html'], /--html requires a file path/],
       [['diff', 'a.json', 'b.json', '--fail-on', 'POPOVER_CLIP'], /--fail-on does not recognize POPOVER_CLIP/],

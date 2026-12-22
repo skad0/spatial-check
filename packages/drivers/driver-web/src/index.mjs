@@ -219,7 +219,7 @@ export function createWebDriver(options = {}) {
   const defaultHeight = options.height ?? 900;
   const actionTimeout = { timeout: options.actionTimeoutMs ?? 10000 };
   const rootSelector = options.rootSelector;
-  const ignoreSelectors = options.ignoreSelectors;
+  const { ignoreSelectors, idAttributes } = options;
 
   let browser = null;
   let page = injectedPage;
@@ -449,6 +449,7 @@ export function createWebDriver(options = {}) {
         height: defaultHeight,
         rootSelector,
         ignoreSelectors,
+        idAttributes,
       });
     },
 

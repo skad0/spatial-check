@@ -31,6 +31,7 @@ npx spatial-check audit http://localhost:3000 --viewports 1280,390 --min-target 
 | `--height <px>` | audit, capture, record | `900` | Viewport height |
 | `--wait-for <selector>` | audit, capture, record | | Wait until this element is visible |
 | `--ignore <selector>` | audit, capture, record | | Skip matching elements and their contents. Repeatable |
+| `--id-attributes <a,b>` | audit, capture, record | `data-testid,id` | Attributes that [name elements](API.md#naming-elements) in findings, most preferred first |
 | `--min-target <px>` | audit | off | Report smaller controls |
 | `--forbidden <regex>` | audit | | Report text that matches. Repeatable |
 | `--fail-on <kinds>` | audit, diff | all | Comma-separated [rules](RULES.md) that cause exit code `1` |
@@ -70,6 +71,7 @@ npx stateflow run app.ui --base-url http://localhost:3000 --html report.html
 | `--cdp <url>` | | Attach to a running Electron or Tauri app |
 | `--action-timeout <ms>` | `10000` | How long to wait for an action's target |
 | `--assert-timeout <ms>` | `3000` | How long `see` and `not see` may take to become true |
+| `--id-attributes <a,b>` | `data-testid,id` | Attributes that [name elements](API.md#naming-elements) in layout findings, most preferred first |
 | `--screenshots` | on failure | Take one in every state |
 | `--screenshot-dir <dir>` | current directory | Where to put them |
 | `--record <dir>` | | Save a [recording](#recordings) |

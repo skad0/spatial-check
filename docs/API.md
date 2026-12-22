@@ -26,6 +26,7 @@ import { auditPage, capture, runJourney, spatialMatchers } from '@spatial-check/
 | `height` | `900` | For viewports given as widths |
 | `ignoreSelectors` | | Elements to skip, with their contents |
 | `rootSelector` | whole page | Measure only this subtree |
+| `idAttributes` | `['data-testid', 'id']` | Attributes that [name an element](#naming-elements), most preferred first |
 | `beforeCapture` | | `async (page, { id, width, height })`, called at each viewport after the resize and before measuring |
 
 Use `beforeCapture` to prepare the page at each width, or to read more from the same layout:
@@ -58,6 +59,16 @@ expect(diff(before, await capture(page))).toHaveNoSpatialRegressions();
 ```
 
 Also exported: `launchChromium` and `loadPlaywright`, which find an installed Playwright, and `settleLayout(page)`, the wait described above.
+
+### Naming elements
+
+Findings name an element by the first of `idAttributes` it has, or else by its path from the nearest named ancestor. If your component library puts the same `data-testid` on every button, prefer the `id`, or any attribute that appears in your source:
+
+```js
+await auditPage(page, { idAttributes: ['id', 'data-component-id', 'data-testid'] });
+```
+
+An element with one of these attributes is always measured on its own, even inside a heading or a link. `diff()` matches elements by these names, so capture both sides with the same list, and avoid generated ids that change between loads.
 
 ## The engine
 

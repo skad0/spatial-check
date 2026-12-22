@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { formatHtmlReport, formatJunitXml, formatReplayFailures, formatSarif, replayRecording } from '@spatial-check/core';
-import { findFlagError } from '@spatial-check/core/flags';
+import { findFlagError, idAttributesOption } from '@spatial-check/core/flags';
 import { isDirectEntry, writeReportFile } from '@spatial-check/core/internal';
 import { formatStateflowHtmlReport } from './html.mjs';
 import { formatStateflowJunitXml } from './junit.mjs';
@@ -18,7 +18,7 @@ import { formatStateflowSarif } from './sarif.mjs';
 const USAGE = `stateflow — Declarative .ui state-based testing & visual verification
 
 Usage:
-  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--action-timeout <ms>] [--assert-timeout <ms>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
+  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--action-timeout <ms>] [--assert-timeout <ms>] [--id-attributes id,data-testid] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
   stateflow graph <spec.ui> [--mermaid|--ir|--plan] [--strategy smart|all-paths|explicit|fuzz] [--expand-aliases]
   stateflow validate <spec.ui> [--json]
   stateflow replay <dir> [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
@@ -38,6 +38,7 @@ export const COMMAND_FLAGS = {
     hooks: 'file',
     'action-timeout': 'number',
     'assert-timeout': 'integer',
+    'id-attributes': 'attributes',
     screenshots: 'bool',
     'screenshot-dir': 'file',
     record: 'file',
@@ -186,6 +187,7 @@ export async function runStateflowCli(argv, io = {}) {
 
     const driver = await driverFactory({
       cdpUrl: flags.cdp,
+      ...idAttributesOption(flags),
       ...(flags['action-timeout'] ? { actionTimeoutMs: Number(flags['action-timeout']) } : {}),
     });
     const result = await runStateflow(ir, driver, {

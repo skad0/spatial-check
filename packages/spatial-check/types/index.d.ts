@@ -128,6 +128,7 @@ export interface ProbeOptions {
   viewportHeightPx?: number;
   rootSelector?: string;
   ignoreSelectors?: string[];
+  idAttributes?: string[];
   maxTextLength?: number;
   forbiddenText?: string[];
 }
@@ -143,6 +144,8 @@ export interface CaptureOptions {
   height?: number;
   rootSelector?: string;
   ignoreSelectors?: string[];
+  /** Attributes that name an element in findings, most preferred first. Default: `data-testid`, `id`. */
+  idAttributes?: string[];
   /** Runs at each viewport after the resize and before measuring, e.g. to close a phone-only banner. */
   beforeCapture?: (page: any, viewport: Required<ViewportSpec>) => Promise<void> | void;
 }

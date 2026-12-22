@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AUDIT_KINDS, audit, roundPx } from './audit.mjs';
 import { DIFF_KINDS, diff } from './diff.mjs';
-import { findFlagError } from './flags.mjs';
+import { findFlagError, idAttributesOption } from './flags.mjs';
 import { formatCompactForAgent, formatReplayFailures, formatReport } from './format.mjs';
 import { formatHtmlReport } from './html.mjs';
 import { isDirectEntry, writeReportFile } from './internal.mjs';
@@ -18,9 +18,9 @@ import { formatSarif } from './sarif.mjs';
 const USAGE = `spatial-check — Geometry-first visual verification
 
 Usage:
-  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
-  spatial-check capture <url> [--out <file.json>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>]
-  spatial-check record <url> --out <dir> [--name <name>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--json]
+  spatial-check audit <url> [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--id-attributes id,data-testid] [--min-target 24] [--forbidden <regex>] [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
+  spatial-check capture <url> [--out <file.json>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--id-attributes id,data-testid]
+  spatial-check record <url> --out <dir> [--name <name>] [--viewports 1280,768,390] [--height 900] [--wait-for <sel>] [--ignore <sel>] [--id-attributes id,data-testid] [--json]
   spatial-check diff <before.json> <after.json> [--fail-on kind1,kind2] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
   spatial-check replay <dir> [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
   spatial-check mcp
@@ -29,7 +29,7 @@ Usage:
 const MULTI_VALUE_FLAGS = new Set(['forbidden', 'ignore']);
 const BOOLEAN_FLAGS = new Set(['json', 'compact', 'help']);
 
-const PAGE_FLAGS = { viewports: 'widths', height: 'number', 'wait-for': 'text', ignore: 'list' };
+const PAGE_FLAGS = { viewports: 'widths', height: 'number', 'wait-for': 'text', ignore: 'list', 'id-attributes': 'attributes' };
 const REPORT_FLAGS = { json: 'bool', compact: 'bool', html: 'file', junit: 'file', sarif: 'file' };
 export const COMMAND_FLAGS = {
   audit: { ...PAGE_FLAGS, 'min-target': 'number', forbidden: 'list', 'fail-on': { listOf: AUDIT_KINDS }, ...REPORT_FLAGS },
@@ -157,6 +157,7 @@ export async function runCli(argv, io = {}) {
     const auditOpts = {
       viewports,
       height,
+      ...idAttributesOption(flags),
       ...(ignoreSelectors ? { ignoreSelectors } : {}),
       ...(minTargetPx ? { minTargetPx } : {}),
       ...(forbiddenText ? { forbiddenText } : {}),
@@ -204,6 +205,7 @@ export async function runCli(argv, io = {}) {
       const snapshots = await capture(page, {
         viewports,
         height,
+        ...idAttributesOption(flags),
         ...(ignoreSelectors ? { ignoreSelectors } : {}),
       });
       const payload = JSON.stringify(snapshots, null, 2) + '\n';
@@ -238,6 +240,7 @@ export async function runCli(argv, io = {}) {
       const snapshots = await capture(page, {
         viewports,
         height,
+        ...idAttributesOption(flags),
         ...(ignoreSelectors ? { ignoreSelectors } : {}),
       });
       const saved = saveRecording(outDir, {

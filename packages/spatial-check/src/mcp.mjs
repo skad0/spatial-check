@@ -33,6 +33,7 @@ export const MCP_TOOLS = [
           items: { type: 'string' },
           description: 'Optional regex patterns forbidden in visible text snippets',
         },
+        idAttributes: { type: 'array', items: { type: 'string' }, description: 'Attributes that name an element in findings, most preferred first (default: ["data-testid", "id"])' },
       },
       required: ['url'],
     },
@@ -54,6 +55,7 @@ export const MCP_TOOLS = [
         },
         beforeAction: { type: 'string', description: 'Optional CSS selector to click before capturing the before state' },
         afterAction: { type: 'string', description: 'Optional CSS selector to click before capturing the after state' },
+        idAttributes: { type: 'array', items: { type: 'string' }, description: 'Attributes that name an element in findings, most preferred first (default: ["data-testid", "id"])' },
       },
     },
   },
@@ -101,6 +103,7 @@ export function createMcpHandler() {
         viewports: Array.isArray(args.viewports) && args.viewports.length > 0 ? args.viewports : [1280, 390],
         height: typeof args.height === 'number' ? args.height : 900,
         ...(typeof args.minTargetPx === 'number' ? { minTargetPx: args.minTargetPx } : {}),
+        ...(Array.isArray(args.idAttributes) ? { idAttributes: args.idAttributes } : {}),
         ...(Array.isArray(args.forbiddenText) ? { forbiddenText: args.forbiddenText } : {}),
       });
       return {
@@ -132,6 +135,7 @@ export function createMcpHandler() {
         await navigatePage(p, args.url);
         const capOpts = {
           viewports: Array.isArray(args.viewports) && args.viewports.length > 0 ? args.viewports : [1280, 390],
+          ...(Array.isArray(args.idAttributes) ? { idAttributes: args.idAttributes } : {}),
         };
         if (typeof args.beforeAction === 'string' && args.beforeAction) {
           await p.locator(args.beforeAction).click();

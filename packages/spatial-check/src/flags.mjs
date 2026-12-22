@@ -8,6 +8,10 @@ const CHECKS = {
   list: (v) => (Array.isArray(v) && v.every((x) => x.trim()) ? null : 'requires a value'),
   number: (v) => (typeof v === 'string' && v.trim() && Number(v) > 0 ? null : 'requires a positive number'),
   integer: (v) => (typeof v === 'string' && /^\d+$/.test(v) ? null : 'requires a whole number'),
+  attributes: (v) =>
+    typeof v === 'string' && v.split(',').every((a) => /^[a-z_:][\w:.-]*$/i.test(a.trim()))
+      ? null
+      : 'requires comma-separated attribute names, e.g. id,data-testid',
   widths: (v) =>
     typeof v === 'string' && v.split(',').every((w) => w.trim() && Number(w) > 0)
       ? null
@@ -19,6 +23,11 @@ function checkOneOf(value, allowed, isList) {
   const items = isList ? value.split(',').map((s) => s.trim()).filter(Boolean) : [value];
   const unknown = items.filter((item) => !allowed.includes(item));
   return unknown.length > 0 ? `does not recognize ${unknown.join(', ')} (expected: ${allowed.join(', ')})` : null;
+}
+
+/** `--id-attributes id,data-testid` as an option, or nothing when the flag is absent. */
+export function idAttributesOption(flags) {
+  return flags['id-attributes'] ? { idAttributes: flags['id-attributes'].split(',').map((a) => a.trim()) } : {};
 }
 
 /**

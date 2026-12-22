@@ -58,7 +58,7 @@ Elements with the role `menu`, `listbox`, `dialog`, `alertdialog` or `tooltip`, 
 
 Alignment is compared only between siblings within `alignMaxDistPx` (64), or that share a grid row or column. Two unrelated elements that happen to line up do not count.
 
-Elements are matched by `data-testid` or `id` first, then by kind and text. Adding or removing a list item does not shift the comparison.
+Elements are matched by `data-testid` or `id` ([or the attributes you choose](API.md#naming-elements)) first, then by kind and text. Adding or removing a list item does not shift the comparison.
 
 ## Severity
 

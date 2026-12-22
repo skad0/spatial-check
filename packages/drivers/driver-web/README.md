@@ -40,6 +40,7 @@ npx stateflow run app.ui --cdp http://127.0.0.1:9222
 | `actionTimeoutMs` | `10000` | How long an action waits for its target |
 | `height` | `900` | Viewport height |
 | `ignoreSelectors` | | Elements to leave out of layout checks, with their contents |
+| `idAttributes` | `['data-testid', 'id']` | Attributes that name an element in layout findings, most preferred first |
 | `rootSelector` | whole page | Check the layout of this subtree only |
 | `launchOptions` | | Passed to `chromium.launch()` |
 | `platform` | `'web'`, or `'electron'` with `cdpUrl` | Name shown in reports |

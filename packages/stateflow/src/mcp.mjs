@@ -56,6 +56,7 @@ export const STATEFLOW_MCP_TOOLS = [
         actionTimeoutMs: { type: 'number', description: 'How long to wait for each action target (default: 10000)' },
           assertTimeoutMs: { type: 'number', description: 'How long `see` / `not see` may take to become true (default: 3000)' },
           seed: { type: 'number', description: 'Deterministic PRNG seed for fuzz mode' },
+        idAttributes: { type: 'array', items: { type: 'string' }, description: 'Attributes that name an element in findings, most preferred first (default: ["data-testid", "id"])' },
         screenshots: { type: 'boolean', description: 'Capture screenshots on every state (default: failure & opt-in only)' },
         screenshotDir: { type: 'string', description: 'Directory for captured screenshots' },
         recordDir: { type: 'string', description: 'Optional directory to save SHA-256 offline recording' },
@@ -127,6 +128,7 @@ export function createStateflowMcpHandler(options = {}) {
         if (args?.baseUrl) ir.baseUrl = args.baseUrl;
         const driver = await driverFactory({
           cdpUrl: args?.cdpUrl,
+          ...(Array.isArray(args?.idAttributes) ? { idAttributes: args.idAttributes } : {}),
           ...(args?.actionTimeoutMs ? { actionTimeoutMs: args.actionTimeoutMs } : {}),
         });
         const result = await runStateflow(ir, driver, {

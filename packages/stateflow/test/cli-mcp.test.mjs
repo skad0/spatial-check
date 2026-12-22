@@ -158,11 +158,16 @@ describe('Stateflow CLI (run/graph/validate/replay) & Stdio MCP Server', () => {
     try {
       // 1. Smart strategy catches BrokenMenu POPOVER_CLIP -> exit 1
       const failOut = makeBuffer();
-      const failCode = await runStateflowCli(['run', journeySpec, '--compact'], {
+      let driverOptions;
+      const failCode = await runStateflowCli(['run', journeySpec, '--id-attributes', 'id, data-x', '--compact'], {
         stdout: failOut,
         stderr: makeBuffer(),
-        createDriver: () => makeJourneyMockDriver({ simulateBrokenPopover: true }),
+        createDriver: (cfg) => {
+          driverOptions = cfg;
+          return makeJourneyMockDriver({ simulateBrokenPopover: true });
+        },
       });
+      assert.deepEqual(driverOptions.idAttributes, ['id', 'data-x']);
       assert.equal(failCode, 1);
       const compact = JSON.parse(failOut.text());
       assert.equal(compact.ok, false);
@@ -240,17 +245,22 @@ describe('Stateflow CLI (run/graph/validate/replay) & Stdio MCP Server', () => {
     }
 
     // Also verify stateflow_run tool returns compact JSON via handler with injected driver
+    let driverOptions;
     const handler = createStateflowMcpHandler({
-      createDriver: () => makeJourneyMockDriver({ simulateBrokenPopover: true }),
+      createDriver: (cfg) => {
+        driverOptions = cfg;
+        return makeJourneyMockDriver({ simulateBrokenPopover: true });
+      },
     });
     const runRes = await handler.handleMessage({
       jsonrpc: '2.0',
       id: 5,
       method: 'tools/call',
-      params: { name: 'stateflow_run', arguments: { specPath: journeySpec, strategy: 'explicit', flowName: 'clean_fix' } },
+      params: { name: 'stateflow_run', arguments: { specPath: journeySpec, strategy: 'explicit', flowName: 'clean_fix', idAttributes: ['id'] } },
     });
     assert.equal(runRes.result.isError, false);
     assert.equal(JSON.parse(runRes.result.content[0].text).ok, true);
+    assert.deepEqual(driverOptions.idAttributes, ['id']);
   });
 
   it('executes properly when invoked through a symlinked bin path (npx / node_modules/.bin)', () => {

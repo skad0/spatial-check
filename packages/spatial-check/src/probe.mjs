@@ -6,6 +6,7 @@ export function captureDomSnapshot(options = {}) {
   const root = opts.rootSelector ? document.querySelector(opts.rootSelector) : document.body;
   const ignoreSelectors = Array.isArray(opts.ignoreSelectors) ? opts.ignoreSelectors : [];
   const maxTextLength = typeof opts.maxTextLength === 'number' && opts.maxTextLength > 0 ? opts.maxTextLength : 512;
+  const idAttributes = Array.isArray(opts.idAttributes) && opts.idAttributes.length > 0 ? opts.idAttributes : ['data-testid', 'id'];
   const forbiddenRaw = Array.isArray(opts.forbiddenText)
     ? opts.forbiddenText
     : opts.forbiddenText
@@ -64,12 +65,19 @@ export function captureDomSnapshot(options = {}) {
     return order.get(el) || 1;
   };
 
+  /** The first of `idAttributes` the element has, as a selector. */
+  const ownName = (el) => {
+    for (const attr of idAttributes) {
+      const value = attr === 'id' ? el.id : typeof el.getAttribute === 'function' && el.getAttribute(attr);
+      if (value) return attr === 'id' ? `#${value}` : `[${attr}="${value.replace(/"/g, '\\"')}"]`;
+    }
+    return null;
+  };
+  const containsNamed = (el) => el.tagName.toLowerCase() !== 'svg' && Array.from(el.children || []).some((ch) => ownName(ch) || containsNamed(ch));
+
   const makeId = (el, parentPath) => {
-    const tid = typeof el.getAttribute === 'function' ? el.getAttribute('data-testid') : null;
-    let base;
-    if (tid) base = `[data-testid="${tid.replace(/"/g, '\\"')}"]`;
-    else if (el.id) base = `#${el.id}`;
-    else {
+    let base = ownName(el);
+    if (!base) {
       const tag = el.tagName.toLowerCase();
       const role = typeof el.getAttribute === 'function' ? el.getAttribute('role') : null;
       const idx = nthOfType(el);
@@ -437,8 +445,8 @@ export function captureDomSnapshot(options = {}) {
     let emitted = 0;
     const elChildren = el.children ? Array.from(el.children) : [];
     const hasShadow = Boolean(el.shadowRoot && el.shadowRoot.children && el.shadowRoot.children.length > 0);
-    const isAtomic = !hasShadow && tag !== 'iframe' && (tag === 'svg' || (ATOMIC.has(el.tagName) && elChildren.every(
-      (ch) => DECOR.has(ch.tagName) && !(typeof ch.hasAttribute === 'function' && ch.hasAttribute('data-testid')) && !ch.id && !matches(ch, INTERACTIVE) && !matches(ch, POPOVER),
+    const isAtomic = !hasShadow && tag !== 'iframe' && (tag === 'svg' || (ATOMIC.has(el.tagName) && !containsNamed(el) && elChildren.every(
+      (ch) => DECOR.has(ch.tagName) && !matches(ch, INTERACTIVE) && !matches(ch, POPOVER),
     )));
 
     if (!isAtomic) {

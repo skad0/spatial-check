@@ -83,6 +83,12 @@ export async function capture(page, options = {}) {
         ? [options.forbiddenText]
         : undefined;
 
+  const { idAttributes } = options;
+  const isAttribute = (name) => typeof name === 'string' && /^[a-z_:][\w:.-]*$/i.test(name);
+  if (idAttributes !== undefined && !(Array.isArray(idAttributes) && idAttributes.length > 0 && idAttributes.every(isAttribute))) {
+    throw new TypeError('capture: idAttributes must be a list of attribute names, e.g. ["id", "data-testid"]');
+  }
+
   let cdp = null;
   let origViewport = null;
   try {
@@ -120,6 +126,7 @@ export async function capture(page, options = {}) {
         viewportHeightPx: vp.height,
         rootSelector,
         ignoreSelectors,
+        ...(idAttributes ? { idAttributes } : {}),
         ...(maxTextLength ? { maxTextLength } : {}),
         ...(forbiddenText ? { forbiddenText } : {}),
       });
@@ -156,6 +163,7 @@ export async function runJourney(page, options = {}) {
     rootSelector: options.rootSelector,
     ignoreSelectors: options.ignoreSelectors,
     beforeCapture: options.beforeCapture,
+    idAttributes: options.idAttributes,
   };
 
   const results = [];

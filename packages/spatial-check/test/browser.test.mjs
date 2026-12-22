@@ -261,6 +261,33 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     }
   });
 
+  it('names elements by the attributes the caller prefers', async () => {
+    const html = '<div id="card" style="width: 600px"><div data-testid="buttonContent" id="signup-button" data-component-id="cta" style="width: 900px; height: 40px">Join</div></div>';
+    const names = async (body, options) => {
+      await page.setContent(`<style>* { margin: 0 }</style>${body}`);
+      const [{ nodes }] = await capture(page, { viewports: [390], ...options });
+      return nodes.map((n) => n.id);
+    };
+    assert.deepEqual(await names(html), ['#card', '[data-testid="buttonContent"]']);
+    assert.deepEqual(await names(html, { idAttributes: ['id', 'data-testid'] }), ['#card', '#signup-button']);
+    assert.deepEqual(await names(html, { idAttributes: ['data-component-id'] }), ['div:nth-of-type(1)', '[data-component-id="cta"]']);
+
+    const heading = '<h1>Total <strong>of <span data-component-id="price">9</span></strong><svg><g id="icon"></g></svg></h1>';
+    assert.ok((await names(heading, { idAttributes: ['data-component-id'] })).includes('[data-component-id="price"]'));
+
+    const list = (...ids) => ids.map((id) => `<p data-testid="row" data-component-id="${id}" style="width: ${id === 'b' ? 'var(--b)' : '90px'}">${id}</p>`).join('');
+    const snap = async (body) => { await names(body); return capture(page, { viewports: [390], idAttributes: ['data-component-id'] }); };
+    const before = await snap(`<main style="--b: 90px">${list('a', 'b')}</main>`);
+    const after = await snap(`<main style="--b: 500px">${list('b', 'a')}</main>`);
+    const overflow = diff(before, after).findings.filter((f) => f.kind === 'BREAKPOINT_OVERFLOW');
+    assert.deepEqual(overflow.map((f) => f.nodeId), ['[data-component-id="b"]']);
+
+    await page.setContent(html);
+    const journey = await runJourney(page, { viewports: [390], idAttributes: ['id'], steps: [{ name: 'a' }] });
+    assert.ok(journey.steps[0].audit.findings.some((f) => f.nodeId === '#signup-button'));
+    for (const idAttributes of [[], 'id', ['x"]']]) await assert.rejects(capture(page, { idAttributes }), /idAttributes must be a list/);
+  });
+
   it('runs beforeCapture at each viewport, measures its effect, and restores the size if it throws', async () => {
     const banner = '<div id="page"><div id="banner" style="width: 900px; height: 40px">Cookies</div></div>';
     const own = await browser.newPage({ viewport: { width: 1000, height: 700 } });
