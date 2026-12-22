@@ -32,6 +32,12 @@ This repo is pre-configured to publish **6 npm packages** + **1 Rust crate** + *
 
 ---
 
+Publishing is re-runnable: versions already on npm or crates.io are skipped, so a release that failed halfway can be re-run from the Actions tab.
+
+Every push and pull request runs `.github/workflows/ci.yml` (Rust, unit on Node 20 and 26, browser, and React example suites). Release only from a green commit.
+
+---
+
 ## 3 Ways to Publish a New Version
 
 ### Option A — True 1-Click in GitHub UI (Recommended)

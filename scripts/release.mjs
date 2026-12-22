@@ -212,6 +212,16 @@ function verifyPackDryRun(cargoBin) {
   }
 }
 
+function isCratePublished(name, version) {
+  try {
+    // Sparse index: one JSON object per published version.
+    const index = run('curl', ['-fsS', `https://index.crates.io/${name.slice(0, 2)}/${name.slice(2, 4)}/${name}`]);
+    return index.trim().split('\n').some((line) => JSON.parse(line).vers === version);
+  } catch {
+    return false; // Unknown: let `cargo publish` decide.
+  }
+}
+
 function publishRegistries({ doNpm, doCrates, dryRun, cargoBin }) {
   if (doNpm) {
     if (cargoBin) {
@@ -240,7 +250,9 @@ function publishRegistries({ doNpm, doCrates, dryRun, cargoBin }) {
           continue;
         }
         console.log(`  ${dryRun ? 'dry-run' : 'publishing'} ${pkg.name}@${pkg.version}...`);
-        const pubArgs = ['publish', '--access', 'public', ...(dryRun ? ['--dry-run'] : [])];
+        // Provenance needs the OIDC token that only a CI runner has.
+        const provenance = process.env.GITHUB_ACTIONS ? ['--provenance'] : [];
+        const pubArgs = ['publish', '--access', 'public', ...provenance, ...(dryRun ? ['--dry-run'] : [])];
         run('npm', pubArgs, { cwd: path.join(ROOT, rel), stdio: 'inherit' });
       }
     } finally {
@@ -250,6 +262,11 @@ function publishRegistries({ doNpm, doCrates, dryRun, cargoBin }) {
 
   if (doCrates) {
     if (!cargoBin) throw new Error('cargo not found for crates.io publish');
+    const version = /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(CARGO_TOML, 'utf8'))[1];
+    if (!dryRun && isCratePublished('spatial-check', version)) {
+      console.log(`\nskipping crate spatial-check@${version} (already published on crates.io)`);
+      return;
+    }
     console.log(`\nPublishing crates/spatial-check to crates.io${dryRun ? ' (DRY RUN)' : ''}...`);
     const cargoArgs = ['publish', '-p', 'spatial-check', ...(dryRun ? ['--dry-run', '--allow-dirty'] : [])];
     run(cargoBin, cargoArgs, { stdio: 'inherit' });

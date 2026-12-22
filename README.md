@@ -1,5 +1,7 @@
 # spatial-check & Stateflow
 
+[![CI](https://github.com/skad0/spatial-check/actions/workflows/ci.yml/badge.svg)](https://github.com/skad0/spatial-check/actions/workflows/ci.yml)
+
 **Geometry-first visual verification + declarative `.ui` state-based UI testing for Web, Electron, Android, iOS, Desktop, and Rust.**
 
 > **Quick Links:**
