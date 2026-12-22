@@ -5,33 +5,10 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES } from '@spatial-check/stateflow/driver';
+import { NATIVE_TIER2_AUDIT_RULES, TIER1_AUDIT_RULES, findSemanticTarget } from '@spatial-check/stateflow/driver';
 import { iosTreeToSpatial } from './wda-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
-
-function norm(s) {
-  return String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-function findTargetNode(semanticNodes, target) {
-  if (!target) return null;
-  if (target.role && target.name) {
-    const wantRole = norm(target.role);
-    const wantName = norm(target.name);
-    return (
-      semanticNodes.find((n) => norm(n.role) === wantRole && (norm(n.name).includes(wantName) || norm(n.text).includes(wantName))) ||
-      null
-    );
-  }
-  const needle = norm(target.text || target.raw || '');
-  if (!needle) return null;
-  return (
-    semanticNodes.find((n) => norm(n.name) === needle || norm(n.text) === needle) ||
-    semanticNodes.find((n) => norm(n.name).includes(needle) || norm(n.text).includes(needle)) ||
-    null
-  );
-}
 
 export function createIosDriver(options = {}) {
   const wdaUrl = (options.wdaUrl || 'http://127.0.0.1:8100').replace(/\/+$/, '');
@@ -133,7 +110,7 @@ export function createIosDriver(options = {}) {
           const deadline = Date.now() + 10000;
           while (Date.now() < deadline) {
             const { semanticNodes } = await fetchTree();
-            if (findTargetNode(semanticNodes, step.target)) return;
+            if (findSemanticTarget(semanticNodes, step.target)) return;
             await new Promise((r) => setTimeout(r, 150));
           }
           throw new Error(`IosDriver timeout waiting for ${JSON.stringify(step.target)}`);
@@ -170,7 +147,7 @@ export function createIosDriver(options = {}) {
       }
 
       const { semanticNodes } = await fetchTree();
-      const targetNode = findTargetNode(semanticNodes, step.target);
+      const targetNode = findSemanticTarget(semanticNodes, step.target);
       if (!targetNode) {
         throw new Error(`IosDriver could not find visible target ${JSON.stringify(step.target)}`);
       }

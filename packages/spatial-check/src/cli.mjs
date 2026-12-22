@@ -3,12 +3,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AUDIT_KINDS, audit, roundPx } from './audit.mjs';
 import { DIFF_KINDS, diff } from './diff.mjs';
 import { findFlagError } from './flags.mjs';
 import { formatCompactForAgent, formatReplayFailures, formatReport } from './format.mjs';
 import { formatHtmlReport } from './html.mjs';
+import { isDirectEntry, writeReportFile } from './internal.mjs';
 import { formatJunitXml } from './junit.mjs';
 import { startMcpServer } from './mcp.mjs';
 import { auditPage, capture, launchChromium } from './playwright.mjs';
@@ -99,12 +99,6 @@ function shouldFail(report, failOnStr) {
       .filter(Boolean),
   );
   return (report.findings || []).some((f) => set.has(f.kind));
-}
-
-function writeReportFile(filePath, content) {
-  const resolved = path.resolve(filePath);
-  fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  fs.writeFileSync(resolved, content, 'utf8');
 }
 
 function printOutput(report, flags, stdout) {
@@ -339,15 +333,6 @@ export async function runCli(argv, io = {}) {
 
   stderr.write(`Unknown command: ${cmd}\n${USAGE}`);
   return 2;
-}
-
-function isDirectEntry(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
-  } catch {
-    return metaUrl === pathToFileURL(process.argv[1]).href;
-  }
 }
 
 if (isDirectEntry(import.meta.url)) {

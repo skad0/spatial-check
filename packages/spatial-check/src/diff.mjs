@@ -10,6 +10,7 @@ import {
   detectPopoverClips,
   detectSiblingOverlaps,
   isNodeIgnored,
+  isRuleEnabled,
   roundPx,
   sortFindings,
 } from './audit.mjs';
@@ -41,16 +42,6 @@ export const DIFF_KINDS = Object.freeze([
   'PEER_ASYMMETRY',
   'BREAKPOINT_OVERFLOW',
 ]);
-
-function isRuleEnabled(kind, rulesOption) {
-  if (!rulesOption) return true;
-  if (Array.isArray(rulesOption)) return rulesOption.includes(kind);
-  if (typeof rulesOption === 'object') {
-    if (kind in rulesOption) return Boolean(rulesOption[kind]);
-    return true;
-  }
-  return true;
-}
 
 function normalizeSnapshots(snapshots) {
   if (!snapshots) return [];

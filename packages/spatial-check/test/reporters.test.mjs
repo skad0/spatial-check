@@ -12,7 +12,6 @@ import {
   formatHtmlReport,
   formatJunitXml,
   formatSarif,
-  replayRecording,
   saveRecording,
 } from '../src/index.mjs';
 import { runCli } from '../src/cli.mjs';

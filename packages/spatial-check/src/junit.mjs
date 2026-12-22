@@ -1,28 +1,9 @@
 // Zero-dependency JUnit XML reporter for spatial-check (audit, diff, replay).
 // Emits well-formed UTF-8 XML 1.0 with strict entity & control-character sanitization.
 
+import { escapeXml, escapeXmlAttr, formatSeconds } from './internal.mjs';
+
 // XML 1.0 forbids C0 control chars except TAB (0x09), LF (0x0A), CR (0x0D), plus 0x7F and U+FFFE/U+FFFF.
-const INVALID_XML_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/g;
-
-export function escapeXml(value) {
-  return String(value ?? '')
-    .replace(INVALID_XML_CHARS_RE, '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-export function escapeXmlAttr(value) {
-  return escapeXml(String(value ?? '').replace(/[\r\n\t]+/g, ' '));
-}
-
-function formatSeconds(ms) {
-  const n = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : 0;
-  return (n / 1000).toFixed(3);
-}
-
 function formatFindingBody(f, prefix = '') {
   const kind = prefix ? `${prefix}:${f.kind}` : f.kind;
   const lines = [

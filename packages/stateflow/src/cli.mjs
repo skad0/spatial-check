@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Zero-dependency CLI for Stateflow: run, graph, validate, replay, mcp.
 
-import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { formatHtmlReport, formatJunitXml, formatReplayFailures, formatSarif, replayRecording } from '@spatial-check/core';
 import { findFlagError } from '@spatial-check/core/flags';
+import { isDirectEntry, writeReportFile } from '@spatial-check/core/internal';
 import { formatStateflowHtmlReport } from './html.mjs';
 import { formatStateflowJunitXml } from './junit.mjs';
 import { startStateflowMcpServer } from './mcp.mjs';
@@ -86,12 +86,6 @@ export function parseStateflowFlags(args) {
     }
   }
   return { positional, flags };
-}
-
-function writeReportFile(filePath, content) {
-  const resolved = path.resolve(filePath);
-  fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  fs.writeFileSync(resolved, content, 'utf8');
 }
 
 export async function runStateflowCli(argv, io = {}) {
@@ -266,15 +260,6 @@ export async function runStateflowCli(argv, io = {}) {
 
   stderr.write(`Unknown command: ${cmd}\n${USAGE}`);
   return 2;
-}
-
-function isDirectEntry(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
-  } catch {
-    return metaUrl === pathToFileURL(process.argv[1]).href;
-  }
 }
 
 if (isDirectEntry(import.meta.url)) {

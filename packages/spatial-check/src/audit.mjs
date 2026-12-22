@@ -56,7 +56,7 @@ export function sortFindings(findings) {
   });
 }
 
-function isRuleEnabled(kind, rulesOption) {
+export function isRuleEnabled(kind, rulesOption) {
   if (!rulesOption) return true;
   if (Array.isArray(rulesOption)) return rulesOption.includes(kind);
   if (typeof rulesOption === 'object') {

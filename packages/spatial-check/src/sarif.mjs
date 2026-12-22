@@ -2,25 +2,18 @@
 // Conforms to SARIF v2.1.0 with full rule metadata, deterministic SHA-256 partialFingerprints,
 // physical & logical locations, and structured finding properties for GitHub Code Scanning.
 
-import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import {
+  INFORMATION_URI,
+  SARIF_SCHEMA_URI,
+  SARIF_VERSION,
+  computeSarifFingerprint,
+  formatMetricsSuffix,
+  normalizeArtifactUri,
+  readPackageVersion,
+} from './internal.mjs';
 
-export const SARIF_SCHEMA_URI = 'https://json.schemastore.org/sarif-2.1.0.json';
-export const SARIF_VERSION = '2.1.0';
-const INFORMATION_URI = 'https://github.com/skad0/spatial-check';
-
-function readPackageVersion() {
-  try {
-    const pkgUrl = new URL('../package.json', import.meta.url);
-    const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf8'));
-    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '0.0.0';
-  } catch {
-    return '0.0.0';
-  }
-}
-
-const CORE_VERSION = readPackageVersion();
+const CORE_VERSION = readPackageVersion(import.meta.url);
 
 export const SPATIAL_SARIF_RULES = Object.freeze([
   // 8 single-state audit() rules
@@ -140,36 +133,6 @@ export const SPATIAL_SARIF_RULES = Object.freeze([
   },
 ]);
 
-export function computeSarifFingerprint(parts) {
-  const canonical = parts.map((p) => String(p ?? '')).join('\0');
-  return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
-}
-
-export function normalizeArtifactUri(rawUri, fallback = 'spatial-check.json') {
-  if (!rawUri || typeof rawUri !== 'string') return fallback;
-  const trimmed = rawUri.trim();
-  if (!trimmed) return fallback;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Convert absolute paths inside cwd to clean repo-relative POSIX URIs for GitHub Code Scanning
-  try {
-    const abs = path.isAbsolute(trimmed) ? trimmed : path.resolve(trimmed);
-    const rel = path.relative(process.cwd(), abs);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      return rel.split(path.sep).join('/');
-    }
-  } catch {
-    // fall back to posix-normalized raw string
-  }
-  return trimmed.replace(/\\/g, '/').replace(/^\/+/, '') || fallback;
-}
-
-function formatMetricsSuffix(metrics) {
-  if (!metrics || typeof metrics !== 'object') return '';
-  const entries = Object.entries(metrics).filter(([, v]) => v !== undefined && v !== null);
-  if (entries.length === 0) return '';
-  return ` (${entries.map(([k, v]) => `${k}=${v}`).join(', ')})`;
-}
-
 function mapSeverityToLevel(severity) {
   if (severity === 'warning') return 'warning';
   if (severity === 'note') return 'note';
@@ -255,7 +218,7 @@ export function formatSarif(report, options = {}) {
       ? path.join(report.dir, 'journey.json')
       : 'journey.json'
     : 'spatial-check.json';
-  const artifactUri = normalizeArtifactUri(options.artifactUri || defaultUri);
+  const artifactUri = normalizeArtifactUri(options.artifactUri || defaultUri, 'spatial-check.json');
 
   if (isMultiStep) {
     for (const step of report.steps) {

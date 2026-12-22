@@ -2,27 +2,19 @@
 // Maps geometry audit findings, transition diff regressions, and semantic assertion failures
 // to SARIF 2.1.0 results annotated directly on .ui spec lines with deterministic SHA-256 fingerprints.
 
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { SPATIAL_SARIF_RULES } from '@spatial-check/core';
+import {
+  INFORMATION_URI,
+  SARIF_SCHEMA_URI,
+  SARIF_VERSION,
+  computeSarifFingerprint,
+  formatMetricsSuffix,
+  normalizeArtifactUri,
+  readPackageVersion,
+} from '@spatial-check/core/internal';
 import { stepFailures } from './failures.mjs';
 
-const SARIF_SCHEMA_URI = 'https://json.schemastore.org/sarif-2.1.0.json';
-const SARIF_VERSION = '2.1.0';
-const INFORMATION_URI = 'https://github.com/skad0/spatial-check';
-
-function readPackageVersion() {
-  try {
-    const pkgUrl = new URL('../package.json', import.meta.url);
-    const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf8'));
-    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '0.0.0';
-  } catch {
-    return '0.0.0';
-  }
-}
-
-const STATEFLOW_VERSION = readPackageVersion();
+const STATEFLOW_VERSION = readPackageVersion(import.meta.url);
 
 export const STATEFLOW_SEMANTIC_SARIF_RULES = Object.freeze([
   {
@@ -47,35 +39,6 @@ export const STATEFLOW_SEMANTIC_SARIF_RULES = Object.freeze([
     properties: { tags: ['stateflow', 'ui-testing'] },
   },
 ]);
-
-function computeFingerprint(parts) {
-  const canonical = parts.map((p) => String(p ?? '')).join('\0');
-  return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
-}
-
-function normalizeArtifactUri(rawUri, fallback) {
-  if (!rawUri || typeof rawUri !== 'string') return fallback;
-  const trimmed = rawUri.trim();
-  if (!trimmed) return fallback;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  try {
-    const abs = path.isAbsolute(trimmed) ? trimmed : path.resolve(trimmed);
-    const rel = path.relative(process.cwd(), abs);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      return rel.split(path.sep).join('/');
-    }
-  } catch {
-    // ignore
-  }
-  return trimmed.replace(/\\/g, '/').replace(/^\/+/, '') || fallback;
-}
-
-function formatMetricsSuffix(metrics) {
-  if (!metrics || typeof metrics !== 'object') return '';
-  const entries = Object.entries(metrics).filter(([, v]) => v !== undefined && v !== null);
-  if (entries.length === 0) return '';
-  return ` (${entries.map(([k, v]) => `${k}=${v}`).join(', ')})`;
-}
 
 function ensureRule(rules, ruleIndexMap, ruleId) {
   if (ruleIndexMap.has(ruleId)) return ruleIndexMap.get(ruleId);
@@ -159,7 +122,7 @@ export function formatStateflowSarif(result, options = {}) {
         const ruleIndex = ensureRule(rules, ruleIndexMap, ruleId);
         const line = sf?.line || resolveAssertionLine(ir, stateName, sf?.assertion);
         const targetKey = sf?.action ? `${via}|${sf.action}` : sf?.assertion ? JSON.stringify(sf.assertion.target || '') : sf?.message || '';
-        const hash = computeFingerprint([ruleId, app, stateName, targetKey, ...(run.viewport ? [run.viewport] : [])]);
+        const hash = computeSarifFingerprint([ruleId, app, stateName, targetKey, ...(run.viewport ? [run.viewport] : [])]);
 
         results.push({
           ruleId,
@@ -203,7 +166,7 @@ export function formatStateflowSarif(result, options = {}) {
         const secondaryNodeId = gf?.secondaryNodeId || undefined;
         const level = gf?.severity === 'warning' ? 'warning' : 'error';
         const elem = secondaryNodeId ? `${nodeId} <> ${secondaryNodeId}` : nodeId;
-        const hash = computeFingerprint([ruleId, app, stateName, vp, nodeId, secondaryNodeId || '']);
+        const hash = computeSarifFingerprint([ruleId, app, stateName, vp, nodeId, secondaryNodeId || '']);
 
         results.push({
           ruleId,
@@ -253,7 +216,7 @@ export function formatStateflowSarif(result, options = {}) {
         const secondaryNodeId = df?.secondaryNodeId || undefined;
         const level = df?.severity === 'warning' ? 'warning' : 'error';
         const elem = secondaryNodeId ? `${nodeId} <> ${secondaryNodeId}` : nodeId;
-        const hash = computeFingerprint([ruleId, app, stateName, vp, nodeId, secondaryNodeId || '']);
+        const hash = computeSarifFingerprint([ruleId, app, stateName, vp, nodeId, secondaryNodeId || '']);
 
         results.push({
           ruleId,

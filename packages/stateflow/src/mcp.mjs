@@ -2,17 +2,14 @@
 // Zero-dependency stdio JSON-RPC 2.0 MCP server for Stateflow (.ui specs).
 // Exposes: stateflow_validate, stateflow_graph, stateflow_run.
 
-import fs from 'node:fs';
 import readline from 'node:readline';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDirectEntry, readPackageVersion } from '@spatial-check/core/internal';
 import { exportMermaid } from './mermaid.mjs';
 import { parseStateflow, parseStateflowFile } from './parser.mjs';
 import { planExecution } from './planner.mjs';
 import { formatStateflowCompact, runStateflow } from './runner.mjs';
 
-const PKG_VERSION = JSON.parse(
-  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-).version;
+const PKG_VERSION = readPackageVersion(import.meta.url);
 const SERVER_INFO = { name: 'stateflow', version: PKG_VERSION };
 const PROTOCOL_VERSION = '2024-11-05';
 
@@ -207,15 +204,6 @@ export function startStateflowMcpServer(input = process.stdin, output = process.
   });
 
   return { handler, rl };
-}
-
-function isDirectEntry(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
-  } catch {
-    return metaUrl === pathToFileURL(process.argv[1]).href;
-  }
 }
 
 if (isDirectEntry(import.meta.url)) {

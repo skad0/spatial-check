@@ -4,23 +4,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { escapeHtml, finiteNum } from '@spatial-check/core/internal';
 import { stepFailures } from './failures.mjs';
 
 const DEFAULT_MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-    .replace(/`/g, '&#96;');
-}
-
-function finiteNum(n, fallback = 0) {
-  return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
-}
 
 function pct(num, den) {
   const d = finiteNum(den, 0);

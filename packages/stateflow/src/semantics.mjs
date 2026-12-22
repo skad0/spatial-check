@@ -1,6 +1,6 @@
 // Platform-agnostic semantic / accessibility assertion evaluator (`see` / `not see`).
 
-function norm(s) {
+export function norm(s) {
   return String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
@@ -85,6 +85,22 @@ function targetIsVisible(target, visibleNodes) {
   }
 
   return { matched: false, detail: `unsupported target ${describeTarget(target)}` };
+}
+
+/** Best semantic node for an action target: exact text first, then text that contains it. */
+export function findSemanticTarget(semanticNodes, target) {
+  if (!target) return null;
+  if (target.role && target.name) {
+    return semanticNodes.find((n) => norm(n.role) === norm(target.role) && nodeMatchesText(n, target.name)) || null;
+  }
+  const needle = norm(target.text || target.raw);
+  if (!needle) return null;
+  const texts = (n) => [norm(n.name), norm(n.text)];
+  return (
+    semanticNodes.find((n) => texts(n).includes(needle)) ||
+    semanticNodes.find((n) => texts(n).some((t) => t.includes(needle))) ||
+    null
+  );
 }
 
 export function evaluateSemanticAssertions(assertions = [], semanticNodes = []) {

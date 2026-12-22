@@ -3,33 +3,13 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { TIER1_AUDIT_RULES } from '@spatial-check/stateflow/driver';
+import { TIER1_AUDIT_RULES, findSemanticTarget } from '@spatial-check/stateflow/driver';
 import { macosAxToSpatial, windowsUiaToSpatial } from './ax-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
 
 /** Verbs the bridge protocol can perform on an element. */
 const TARGET_VERBS = new Set(['click', 'tap', 'fill', 'hover']);
-
-function norm(s) {
-  return String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-function findTarget(semanticNodes, target) {
-  if (!target) return null;
-  if (target.role && target.name) {
-    return (
-      semanticNodes.find((n) => norm(n.role) === norm(target.role) && (norm(n.name).includes(norm(target.name)) || norm(n.text).includes(norm(target.name)))) ||
-      null
-    );
-  }
-  const needle = norm(target.text || target.raw || '');
-  return (
-    semanticNodes.find((n) => norm(n.name) === needle || norm(n.text) === needle) ||
-    semanticNodes.find((n) => norm(n.name).includes(needle) || norm(n.text).includes(needle)) ||
-    null
-  );
-}
 
 export function createDesktopDriver(options = {}) {
   const platform = options.platform || (process.platform === 'win32' ? 'windows' : 'macos');
@@ -61,7 +41,7 @@ export function createDesktopDriver(options = {}) {
     const deadline = Date.now() + (options.actionTimeoutMs ?? 10000);
     for (;;) {
       const { semanticNodes } = await dumpTree();
-      if (findTarget(semanticNodes, target)) return;
+      if (findSemanticTarget(semanticNodes, target)) return;
       if (Date.now() >= deadline) throw new Error(`DesktopDriver timeout waiting for ${JSON.stringify(target)}`);
       await new Promise((r) => setTimeout(r, 150));
     }
@@ -114,7 +94,7 @@ export function createDesktopDriver(options = {}) {
         throw new Error(`DesktopDriver does not support "${verb}" (supported: open, press, wait, ${[...TARGET_VERBS].join(', ')})`);
       }
       const { semanticNodes } = await dumpTree();
-      const hit = findTarget(semanticNodes, step.target);
+      const hit = findSemanticTarget(semanticNodes, step.target);
       if (!hit) throw new Error(`DesktopDriver could not find element ${JSON.stringify(step.target)}`);
 
       if (verb === 'click' || verb === 'tap') {

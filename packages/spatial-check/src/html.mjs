@@ -2,21 +2,9 @@
 // Renders summary metrics, interactive viewport SVG wireframe/bounding-box overlays,
 // and a filterable findings table with strict HTML escaping (XSS-safe, offline-safe).
 
+import { escapeHtml, finiteNum } from './internal.mjs';
+
 const DEFAULT_MAX_WIREFRAME_NODES = 400;
-
-export function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-    .replace(/`/g, '&#96;');
-}
-
-function finiteNum(n, fallback = 0) {
-  return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
-}
 
 function formatMetrics(metrics) {
   if (!metrics || typeof metrics !== 'object') return '';
