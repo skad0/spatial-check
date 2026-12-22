@@ -123,8 +123,8 @@ pub(crate) fn sibling_overlaps<'a>(
             || n.is_popover
             || (!n.is_leaf && n.display == "inline")
             || !has_area(n);
-        let parent = n.parent_id.as_deref().filter(|p| !p.is_empty())?;
-        (!skip).then_some((parent, n))
+        // Top-level nodes are siblings of each other.
+        (!skip).then_some((n.parent_id.as_deref().unwrap_or(""), n))
     });
 
     let floor = limits.overlap_floor_px;

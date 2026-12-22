@@ -17,6 +17,7 @@ import {
   runJourney,
   spatialMatchers,
 } from '../src/playwright.mjs';
+import { audit } from '../src/audit.mjs';
 import { saveRecording } from '../src/recordings.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -170,6 +171,32 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
 
     const matcherRes = spatialMatchers.toHaveNoSpatialRegressions(diffReport);
     assert.equal(matcherRes.pass, true);
+  });
+
+  it('captures boxes under display:contents, hidden parents and empty wrappers, and compares body-level siblings', async () => {
+    const inspect = async (html, options = {}) => {
+      await page.setContent(`<style>* { margin: 0 }</style>${html}`);
+      const snapshots = await capture(page, { viewports: [1280], ...options });
+      const report = audit(snapshots, { forbiddenText: ['LEAK'] });
+      return { nodes: snapshots[0].nodes, found: report.findings.map((f) => `${f.kind} ${f.nodeId}`) };
+    };
+    const wide = '<div id="wide" style="width: 3000px; visibility: visible">x</div>';
+
+    const contents = await inspect(`<div id="app"><div style="display: contents">LEAK${wide}</div></div>`);
+    assert.deepEqual(contents.found, ['FORBIDDEN_TEXT #app', 'HORIZONTAL_OVERFLOW #wide']);
+    assert.equal(contents.nodes.find((n) => n.id === '#wide').parentId, '#app');
+
+    const hidden = await inspect(`<div id="app" style="visibility: hidden">LEAK${wide}</div>`);
+    assert.deepEqual(hidden.found, ['HORIZONTAL_OVERFLOW #wide']);
+    const empty = await inspect(`<div id="zero" style="width: 0; height: 0">${wide}</div>`);
+    assert.deepEqual(empty.found, ['HORIZONTAL_OVERFLOW #wide']);
+    assert.equal((await inspect('<div style="visibility: hidden"><p>gone</p></div><div></div>')).nodes.filter((n) => !n.rect.w).length, 0);
+
+    const overlap = await inspect('<header id="a" style="height: 80px"></header><section id="b" style="margin-top: -50px; height: 100px"></section>');
+    assert.deepEqual(overlap.found, ['UNINTENDED_OVERLAP #a']);
+
+    const ignored = await inspect(`<div class="ad">${wide}</div>`, { ignoreSelectors: ['.ad'] });
+    assert.deepEqual(ignored.found, [], 'ignoring an element ignores its contents');
   });
 
   it('journey.html runs multi-step runJourney: clean idle -> POPOVER_CLIP -> fixed clean', async () => {

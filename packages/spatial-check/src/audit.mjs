@@ -127,11 +127,12 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
     // Allow both leaf siblings and non-leaf container siblings (e.g. overlapping cards/sections),
     // while skipping inline non-leaf wrappers whose multi-line bounding boxes legitimately intersect.
     if (!n.isLeaf && n.display === 'inline') continue;
-    if (!n.parentId || !n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
-    let list = groups.get(n.parentId);
+    if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
+    const parentKey = n.parentId || ''; // top-level nodes are siblings of each other
+    let list = groups.get(parentKey);
     if (!list) {
       list = [];
-      groups.set(n.parentId, list);
+      groups.set(parentKey, list);
     }
     list.push(n);
   }

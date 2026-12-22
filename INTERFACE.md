@@ -53,6 +53,8 @@ This document defines the exact, language-neutral data shapes and behavioral gua
 ```
 
 ### Invariants
+- `parentId` is the nearest ancestor that has a box, so `display: contents` elements are skipped and their children attach to the enclosing box. Top-level nodes have `parentId: null` and count as siblings of each other.
+- An invisible (`visibility: hidden`) or zero-size element is kept with `ignored: true` only when it has visible descendants.
 - Only **visible** nodes are included (`display !== 'none'`, `visibility !== 'hidden'`, `opacity > 0`, non-zero rect unless `isInteractive` for `TARGET_TOO_SMALL` checks).
 - Coordinates are in CSS pixels relative to the document top-left (`getBoundingClientRect()` + `window.scrollX/Y`), except `viewportRect` (optional) for fixed/popover viewport-edge checks.
 - Nodes marked with `ignored: true` (via `data-spatial-ignore` or `options.ignoreSelectors`) are excluded from overlap/clip checks.

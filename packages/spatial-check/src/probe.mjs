@@ -41,13 +41,14 @@ export function captureDomSnapshot(options = {}) {
 
   const round = (n) => Math.round(n * 100) / 100;
   const matches = (el, sel) => { try { return typeof el.matches === 'function' && el.matches(sel); } catch { return false; } };
+  const within = (el, sel) => { try { return typeof el.closest === 'function' && Boolean(el.closest(sel)); } catch { return false; } };
   const usedIds = new Map();
   const nodes = [];
 
   const isIgnored = (el) =>
     (typeof el.hasAttribute === 'function' && el.hasAttribute('data-spatial-ignore')) ||
-    Boolean(typeof el.closest === 'function' && el.closest('[data-spatial-ignore]')) ||
-    ignoreSelectors.some((sel) => matches(el, sel));
+    within(el, '[data-spatial-ignore]') ||
+    ignoreSelectors.some((sel) => within(el, sel));
 
   const makeId = (el, parentPath) => {
     const tid = typeof el.getAttribute === 'function' ? el.getAttribute('data-testid') : null;
@@ -112,11 +113,20 @@ export function captureDomSnapshot(options = {}) {
     return 0;
   };
 
+  const boxless = new WeakSet();
+  // Text painted by this box itself, including text inside `display: contents` children.
+  const directText = (el) => {
+    let raw = '';
+    for (const ch of el.childNodes || []) {
+      if (ch.nodeType === 3) raw += ch.nodeValue || '';
+      else if (boxless.has(ch)) raw += ` ${directText(ch)} `;
+    }
+    return raw;
+  };
+
   const readText = (el, leaf) => {
     let raw = leaf ? (el.innerText || el.textContent || '') : '';
-    if (!leaf && el.childNodes) {
-      for (const ch of el.childNodes) if (ch.nodeType === 3) raw += ch.nodeValue || '';
-    }
+    if (!leaf) raw = directText(el);
     const clean = raw.replace(/\s+/g, ' ').trim();
     if (clean.length <= maxTextLength) return clean;
     // If any forbidden pattern matches past maxTextLength, keep a window containing the match
@@ -157,11 +167,22 @@ export function captureDomSnapshot(options = {}) {
     if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return 0;
     const win = ownerWin || window;
     const cs = win.getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return 0;
+    if (cs.display === 'none' || parseFloat(cs.opacity) === 0) return 0;
+    if (cs.display === 'contents') {
+      // No box of its own: its children are laid out by, and belong to, the enclosing box.
+      boxless.add(el);
+      const path = makeId(el, parentPath);
+      const kids = [...Array.from(el.children || []), ...Array.from((el.shadowRoot && el.shadowRoot.children) || [])];
+      return kids.reduce((n, ch) => n + walk(ch, parentId, parentEl, parentCs, parentRect, path, offsetX, offsetY, win), 0);
+    }
 
     const r = el.getBoundingClientRect();
     const isInteractive = matches(el, INTERACTIVE);
-    if (r.width < 0.5 && r.height < 0.5 && !isInteractive) return 0;
+    const isEmptyBox = r.width < 0.5 && r.height < 0.5 && !isInteractive;
+    if (isEmptyBox && cs.overflowX !== 'visible' && cs.overflowY !== 'visible') return 0;
+    // An invisible or empty box can still hold visible descendants, so it is kept as an ignored
+    // ancestor when it does and dropped when it does not.
+    const isStructural = isEmptyBox || cs.visibility === 'hidden' || cs.visibility === 'collapse';
 
     const isPopover = matches(el, POPOVER) || matches(el, '[popover]:popover-open');
     const isFloating = cs.position === 'fixed' || cs.position === 'absolute' || isPopover;
@@ -229,7 +250,7 @@ export function captureDomSnapshot(options = {}) {
       scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
       scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
       isLeaf: true, isInteractive, isPopover, isFloating,
-      ignored: isIgnored(el),
+      ignored: isStructural || isIgnored(el),
       peerGroup: detectPeerGroup(el, parentEl, parentId, parentCs),
       gridRow, gridCol, gridRowTrackPx,
       textSnippet: '',
@@ -273,8 +294,13 @@ export function captureDomSnapshot(options = {}) {
       }
     }
 
+    if (isStructural && emitted === 0) {
+      nodes.pop();
+      return 0;
+    }
+
     node.isLeaf = emitted === 0;
-    node.textSnippet = readText(el, node.isLeaf);
+    node.textSnippet = isStructural ? '' : readText(el, node.isLeaf);
     node.label = (
       (typeof el.getAttribute === 'function' && el.getAttribute('aria-label')) ||
       node.textSnippet ||

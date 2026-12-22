@@ -145,21 +145,22 @@ export function diff(before, after, options = {}) {
     const beforeById = new Map((beforeSnap.nodes || []).map((n) => [n.id, n]));
     const afterById = new Map((afterSnap.nodes || []).map((n) => [n.id, n]));
 
-    // Group matched non-ignored, non-floating siblings sharing the same non-null parentId in BOTH snapshots
+    // Group matched non-ignored, non-floating siblings sharing the same parent in BOTH snapshots
     const siblingGroups = new Map();
     for (const [id, aNode] of afterById) {
       const bNode = beforeById.get(id);
       if (!bNode) continue;
       if (isNodeIgnored(aNode, ignoreSet, checkOpts.ignoreSelectors) || isNodeIgnored(bNode, ignoreSet, checkOpts.ignoreSelectors)) continue;
       if (aNode.isFloating || bNode.isFloating || aNode.isPopover || bNode.isPopover) continue;
-      if (!aNode.parentId || aNode.parentId !== bNode.parentId) continue;
+      const parentKey = aNode.parentId || '';
+      if (parentKey !== (bNode.parentId || '')) continue;
       if (!aNode.rect || !bNode.rect || aNode.rect.w <= 0 || aNode.rect.h <= 0 || bNode.rect.w <= 0 || bNode.rect.h <= 0) {
         continue;
       }
-      let list = siblingGroups.get(aNode.parentId);
+      let list = siblingGroups.get(parentKey);
       if (!list) {
         list = [];
-        siblingGroups.set(aNode.parentId, list);
+        siblingGroups.set(parentKey, list);
       }
       list.push({ id, before: bNode, after: aNode });
     }

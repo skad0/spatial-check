@@ -264,10 +264,8 @@ fn matched_siblings<'a>(
         let Some(&b) = before_by_id.get(id) else {
             continue;
         };
-        let Some(parent) = a.parent_id.as_deref().filter(|p| !p.is_empty()) else {
-            continue;
-        };
-        if b.parent_id.as_deref() == Some(parent) && eligible(a) && eligible(b) {
+        let parent = a.parent_id.as_deref().unwrap_or("");
+        if b.parent_id.as_deref().unwrap_or("") == parent && eligible(a) && eligible(b) {
             groups.entry(parent).or_default().push(Matched {
                 id,
                 before: b.rect,
