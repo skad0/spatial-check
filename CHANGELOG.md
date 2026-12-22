@@ -7,12 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Breaking changes
 - **`.ui` specs:** unknown roles, unquoted `see` text, unknown verbs in `entry:` and `setup`, and `fill` without a value are now errors. They used to be accepted and then never matched, so `not see alrt "Failed"` always passed.
 - **Stateflow results:** an action that cannot be performed is now a failed step (`ACTION_FAILED`, exit code 1) instead of an exception. Coverage counts only what every viewport reached, and run names end in `@<width>` when there are several viewports.
 - **Web driver:** a browser the driver launches starts every run without cookies or storage. Pass `isolate: false` for the old behaviour.
 - **Replay:** recordings keep each step's rules and failures, so replaying a failed run now fails.
 - **Rust crate and WASM:** findings use the same `message` text and `metrics` keys as the JS engine (for example `overflowRightPx` instead of `overflowPx`). `peer_band_tol_px` is gone; `AuditOptions`, `DiffOptions`, `SpatialNode` and `RecordedStepManifest` have new fields. WASM throws on regex features it cannot run.
+- **runner:** run the whole plan once per viewport and keep the page size through capture() (63a24af)
+- **cli:** reject unknown flags, unknown rule kinds and malformed values with exit code 2 (d7055d9)
+
+### Added
+- **release:** list breaking changes first and carry over hand-written [Unreleased] notes (d17e932)
+- **runner:** retry see/not see until they hold and wait for fonts and finite animations (307fcc1)
+- **driver-web:** isolate storage between runs and load each entry page once (6b4d926)
+- **runner:** report failed actions as ACTION_FAILED steps and re-plan around them (a6edf60)
+
+### Changed
+- **example:** keep the phone top bar inside the screen with wider system fonts (008ac3a)
+- rewrite the documentation as task-first guides checked against the code (d2ed50b)
+- **example:** rebuild the React reference app with data states, validation, settings and mobile navigation (8504eef)
+- share CLI and reporter helpers and remove the closed v0.1 audit log (3822fb3)
+- add private React 19 + Vite multi-step E2E reference app (examples/react-app) (9bc61c6)
+- add HTML visual report screenshots to READMEs and polish viewport column wrapping (1e01848)
+
+### Fixed
+- **web:** treat native dialogs as popovers and closed off-canvas drawers as not visible (a8c5f8d)
+- **drivers:** use Android override density, quote shell text, support desktop wait and skip hover on touch (97efe32)
+- **diff:** match elements by identity so added or removed siblings do not shift the comparison (7845724)
+- **oracle:** stop flagging deliberate CSS patterns and use authored grid track sizes (9b43332)
+- **drivers:** fetch the Android Tier 2 hook by default and skip rules native drivers cannot evaluate (87b3e00)
+- **probe:** capture boxes under display:contents and hidden parents, and compare body-level siblings (195190b)
+- **semantics:** match full text, scope container items, and name native form controls (1d905a3)
+- **recordings:** replay each step's rules, diff rules and live failures so replay matches the live verdict (94cdcdf)
+- **engine:** make Rust/WASM reports identical to JS and honour rules, flags and unsupported patterns (ab575f7)
+- **dsl:** reject targets, verbs and roles that could never match and keep layout rules with inline always (b090da4)
 
 ## [0.2.0] - 2026-12-19
 
@@ -77,7 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLIs (`spatial-check`, `stateflow`) and stdio JSON-RPC 2.0 MCP servers for AI coding agents (`spatial_audit`, `spatial_diff`, `stateflow_validate`, `stateflow_graph`, `stateflow_run`).
 - Concise `.ui` spec language reference (`docs/SPEC_LANGUAGE.md`), 1-prompt AI agent setup guide (`docs/AGENT_SETUP_PROMPT.md`), and extended multi-state examples (`examples/`).
 
-[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/skad0/spatial-check/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/skad0/spatial-check/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/skad0/spatial-check/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/skad0/spatial-check/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/skad0/spatial-check/releases/tag/v0.1.1

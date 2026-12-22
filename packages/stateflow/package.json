@@ -1,6 +1,6 @@
 {
   "name": "@spatial-check/stateflow",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Declarative .ui Stateflow DSL, graph test planners, capability-tiered AppDriver runner, CLI & MCP built on spatial-check.",
   "license": "MIT",
@@ -45,10 +45,10 @@
     "./mcp": "./src/mcp.mjs"
   },
   "dependencies": {
-    "@spatial-check/core": "^0.2.0"
+    "@spatial-check/core": "^0.3.0"
   },
   "peerDependencies": {
-    "@spatial-check/driver-web": "^0.2.0"
+    "@spatial-check/driver-web": "^0.3.0"
   },
   "peerDependenciesMeta": {
     "@spatial-check/driver-web": {
