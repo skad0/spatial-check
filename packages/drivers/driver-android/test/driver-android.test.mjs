@@ -140,6 +140,7 @@ state MenuOpen:
       screenWidthPx: 300,
       execAdb: async (args) => (args.includes('uiautomator') ? assert.fail('must use the hook, not the Tier 1 dump') : ''),
     });
+    driver.screenshot = async (outPath) => outPath; // keep failure PNGs out of the working tree
     const result = await runStateflow('app T\nstate S:\n  see "Tall"\n  -> wait 1ms => K\nstate K:\n  see "Tall"\n  keep: clip, grid\n', driver);
     assert.deepEqual(result.runs[0].steps[0].audit.findings.map((f) => f.kind), ['CONTAINER_CLIP']);
     assert.deepEqual(result.runs[0].skippedRules.map((s) => s.rule).sort(), ['DIFF:GRID_ROW_CRUSH', 'GRID_ROW_CRUSH']);
