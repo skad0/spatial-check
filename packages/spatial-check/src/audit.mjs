@@ -13,6 +13,17 @@ export const DEFAULT_AUDIT_OPTIONS = Object.freeze({
   ignoreIds: null,
 });
 
+export const AUDIT_KINDS = Object.freeze([
+  'HORIZONTAL_OVERFLOW',
+  'UNINTENDED_OVERLAP',
+  'CONTAINER_CLIP',
+  'POPOVER_CLIP',
+  'GRID_ROW_CRUSH',
+  'PEER_ASYMMETRY',
+  'TARGET_TOO_SMALL',
+  'FORBIDDEN_TEXT',
+]);
+
 export function roundPx(n) {
   return Math.round(n * 100) / 100;
 }

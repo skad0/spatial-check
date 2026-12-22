@@ -206,6 +206,25 @@ describe('CLI (cli.mjs) & Packaging Cleanliness', () => {
     assert.equal(await runCli(['bogus'], { stdout: makeBufferStream(), stderr: makeBufferStream() }), 2);
   });
 
+  it('exits 2 on unknown flags, unknown kinds and malformed values instead of passing the gate', async () => {
+    const launchBrowser = async () => assert.fail('must be rejected before launching a browser');
+    for (const [args, message] of [
+      [['audit', 'http://x', '--fail-on', 'HORIZONTAL_OVERFLOWS'], /--fail-on does not recognize HORIZONTAL_OVERFLOWS.*HORIZONTAL_OVERFLOW/],
+      [['audit', 'http://x', '--fail-on'], /--fail-on requires a value/],
+      [['audit', 'http://x', '--min-traget', '44'], /unknown flag --min-traget for "audit".*--min-target/],
+      [['audit', 'http://x', '--height', 'abc'], /--height requires a positive number/],
+      [['audit', 'http://x', '--viewports', '1280,wide'], /--viewports requires comma-separated/],
+      [['audit', 'http://x', '--json=false'], /--json does not take a value/],
+      [['audit', 'http://x', '--html'], /--html requires a file path/],
+      [['diff', 'a.json', 'b.json', '--fail-on', 'POPOVER_CLIP'], /--fail-on does not recognize POPOVER_CLIP/],
+      [['replay', 'dir', '--fail-on', 'OVERLAP'], /unknown flag --fail-on for "replay"/],
+    ]) {
+      const stderr = makeBufferStream();
+      assert.equal(await runCli(args, { stdout: makeBufferStream(), stderr, launchBrowser }), 2, args.join(' '));
+      assert.match(stderr.text(), message);
+    }
+  });
+
   it('executes properly when invoked through a symlinked bin path (npx / node_modules/.bin)', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-check-bin-'));
     try {

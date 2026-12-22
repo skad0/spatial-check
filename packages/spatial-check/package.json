@@ -46,6 +46,7 @@
       "types": "./types/index.d.ts",
       "import": "./src/playwright.mjs"
     },
+    "./flags": "./src/flags.mjs",
     "./cli": {
       "types": "./types/index.d.ts",
       "import": "./src/cli.mjs"

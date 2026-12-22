@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { formatHtmlReport, formatJunitXml, formatReplayFailures, formatSarif, replayRecording } from '@spatial-check/core';
+import { findFlagError } from '@spatial-check/core/flags';
 import { formatStateflowHtmlReport } from './html.mjs';
 import { formatStateflowJunitXml } from './junit.mjs';
 import { startStateflowMcpServer } from './mcp.mjs';
@@ -25,6 +26,36 @@ Usage:
 `;
 
 const BOOL_FLAGS = new Set(['json', 'compact', 'help', 'mermaid', 'ir', 'plan', 'screenshots', 'expand-aliases']);
+
+const STRATEGIES = ['smart', 'all-paths', 'explicit', 'fuzz'];
+const PLAN_FLAGS = { strategy: { oneOf: STRATEGIES }, flow: 'text', fuzz: 'number', seed: 'integer', 'expand-aliases': 'bool' };
+const REPORT_FLAGS = { json: 'bool', compact: 'bool', html: 'file', junit: 'file', sarif: 'file' };
+const COMMAND_FLAGS = {
+  run: {
+    ...PLAN_FLAGS,
+    'base-url': 'text',
+    cdp: 'text',
+    hooks: 'file',
+    screenshots: 'bool',
+    'screenshot-dir': 'file',
+    record: 'file',
+    ...REPORT_FLAGS,
+  },
+  graph: { mermaid: 'bool', ir: 'bool', plan: 'bool', ...PLAN_FLAGS },
+  validate: { json: 'bool', 'expand-aliases': 'bool' },
+  replay: REPORT_FLAGS,
+  mcp: {},
+};
+
+/** `--flow` implies `explicit` and `--fuzz` implies `fuzz`; a contradicting `--strategy` is an error. */
+function resolveStrategy(flags) {
+  const implied = flags.fuzz ? 'fuzz' : flags.flow ? 'explicit' : null;
+  if (flags.fuzz && flags.flow) return { error: '--fuzz cannot be combined with --flow' };
+  if (implied && flags.strategy && flags.strategy !== implied) {
+    return { error: `--${flags.fuzz ? 'fuzz' : 'flow'} cannot be combined with --strategy ${flags.strategy}` };
+  }
+  return { strategy: implied || flags.strategy || 'smart' };
+}
 
 export function parseStateflowFlags(args) {
   const positional = [];
@@ -53,15 +84,6 @@ export function parseStateflowFlags(args) {
     }
   }
   return { positional, flags };
-}
-
-function validateFileFlag(flags, key, stderr) {
-  if (flags[key] === undefined) return true;
-  if (typeof flags[key] !== 'string' || !flags[key].trim()) {
-    stderr.write(`Error: --${key} requires a file path\n`);
-    return false;
-  }
-  return true;
 }
 
 function writeReportFile(filePath, content) {
@@ -95,6 +117,14 @@ export async function runStateflowCli(argv, io = {}) {
     stdout.write(USAGE);
     return 0;
   }
+
+  const resolved = resolveStrategy(flags);
+  const flagError = Object.hasOwn(COMMAND_FLAGS, cmd) ? findFlagError(cmd, flags, COMMAND_FLAGS[cmd]) || resolved.error : null;
+  if (flagError) {
+    stderr.write(`Error: ${flagError}\n`);
+    return 2;
+  }
+  const { strategy } = resolved;
 
   if (cmd === 'mcp') {
     startStateflowMcpServer();
@@ -130,7 +160,6 @@ export async function runStateflowCli(argv, io = {}) {
     if (flags.ir) {
       stdout.write(JSON.stringify(ir, null, 2) + '\n');
     } else if (flags.plan) {
-      const strategy = flags.fuzz ? 'fuzz' : flags.strategy || 'smart';
       const plan = planExecution(ir, {
         strategy,
         steps: flags.fuzz ? Number(flags.fuzz) : undefined,
@@ -150,9 +179,6 @@ export async function runStateflowCli(argv, io = {}) {
       stderr.write('Error: stateflow run requires <spec.ui>\n');
       return 2;
     }
-    if (!validateFileFlag(flags, 'html', stderr)) return 2;
-    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
-    if (!validateFileFlag(flags, 'sarif', stderr)) return 2;
     const ir = parseStateflowFile(specFile, { expandVerbCombos: Boolean(flags['expand-aliases']) });
     if (flags['base-url']) ir.baseUrl = String(flags['base-url']);
 
@@ -162,7 +188,6 @@ export async function runStateflowCli(argv, io = {}) {
       hooks = mod.default || mod.hooks || mod;
     }
 
-    const strategy = flags.fuzz ? 'fuzz' : flags.strategy || 'smart';
     const driver = await driverFactory({ cdpUrl: flags.cdp });
     const result = await runStateflow(ir, driver, {
       strategy,
@@ -201,9 +226,6 @@ export async function runStateflowCli(argv, io = {}) {
       stderr.write('Error: stateflow replay requires <dir>\n');
       return 2;
     }
-    if (!validateFileFlag(flags, 'html', stderr)) return 2;
-    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
-    if (!validateFileFlag(flags, 'sarif', stderr)) return 2;
     const result = replayRecording(dir);
     if (flags.html) {
       writeReportFile(flags.html, formatHtmlReport(result, { title: result.name }));

@@ -31,6 +31,16 @@ export const DEFAULT_DIFF_OPTIONS = Object.freeze({
   ignoreIds: null,
 });
 
+export const DIFF_KINDS = Object.freeze([
+  'OVERLAP',
+  'GAP_COLLAPSE',
+  'ALIGNMENT_DRIFT',
+  'CONTAINER_CLIP',
+  'GRID_ROW_CRUSH',
+  'PEER_ASYMMETRY',
+  'BREAKPOINT_OVERFLOW',
+]);
+
 function isRuleEnabled(kind, rulesOption) {
   if (!rulesOption) return true;
   if (Array.isArray(rulesOption)) return rulesOption.includes(kind);

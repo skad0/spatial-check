@@ -110,6 +110,8 @@ flowchart LR
 | `replay <dir>` | `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `mcp` | Stdio JSON-RPC 2.0 (`spatial_audit`, `spatial_diff`) |
 
+Exit codes for both CLIs: `0` pass, `1` findings or failures, `2` usage error. Unknown flags, unknown `--fail-on` kinds and malformed values are usage errors.
+
 ### `npx stateflow` (`@spatial-check/stateflow`)
 
 | Command | Flags |

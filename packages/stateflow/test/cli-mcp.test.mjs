@@ -264,4 +264,22 @@ describe('Stateflow CLI (run/graph/validate/replay) & Stdio MCP Server', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('exits 2 on unknown flags, strategies and malformed values, and lets --flow imply explicit', async () => {
+    const io = () => ({ stdout: makeBuffer(), stderr: makeBuffer(), createDriver: async () => assert.fail('must not start a driver') });
+    for (const args of [
+      ['run', journeySpec, '--stratgey', 'smart'],
+      ['run', journeySpec, '--strategy', 'smrt'],
+      ['run', journeySpec, '--fuzz'],
+      ['run', journeySpec, '--fuzz', 'lots'],
+      ['run', journeySpec, '--fuzz', '5', '--seed', '1.5'],
+      ['run', journeySpec, '--flow', 'clean_fix', '--strategy', 'smart'],
+      ['validate', journeySpec, '--strict'],
+    ]) {
+      assert.equal(await runStateflowCli(args, io()), 2, args.join(' '));
+    }
+    const stdout = makeBuffer();
+    assert.equal(await runStateflowCli(['graph', journeySpec, '--plan', '--flow', 'clean_fix'], { stdout, stderr: makeBuffer() }), 0);
+    assert.equal(JSON.parse(stdout.text()).runs[0].name, 'flow:clean_fix');
+  });
 });

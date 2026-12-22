@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { audit, roundPx } from './audit.mjs';
-import { diff } from './diff.mjs';
+import { AUDIT_KINDS, audit, roundPx } from './audit.mjs';
+import { DIFF_KINDS, diff } from './diff.mjs';
+import { findFlagError } from './flags.mjs';
 import { formatCompactForAgent, formatReplayFailures, formatReport } from './format.mjs';
 import { formatHtmlReport } from './html.mjs';
 import { formatJunitXml } from './junit.mjs';
@@ -27,6 +28,17 @@ Usage:
 
 const MULTI_VALUE_FLAGS = new Set(['forbidden', 'ignore']);
 const BOOLEAN_FLAGS = new Set(['json', 'compact', 'help']);
+
+const PAGE_FLAGS = { viewports: 'widths', height: 'number', 'wait-for': 'text', ignore: 'list' };
+const REPORT_FLAGS = { json: 'bool', compact: 'bool', html: 'file', junit: 'file', sarif: 'file' };
+const COMMAND_FLAGS = {
+  audit: { ...PAGE_FLAGS, 'min-target': 'number', forbidden: 'list', 'fail-on': { listOf: AUDIT_KINDS }, ...REPORT_FLAGS },
+  capture: { out: 'file', ...PAGE_FLAGS },
+  record: { out: 'file', name: 'text', ...PAGE_FLAGS, json: 'bool' },
+  diff: { 'fail-on': { listOf: DIFF_KINDS }, ...REPORT_FLAGS },
+  replay: REPORT_FLAGS,
+  mcp: {},
+};
 
 export function parseFlags(args) {
   const positional = [];
@@ -89,15 +101,6 @@ function shouldFail(report, failOnStr) {
   return (report.findings || []).some((f) => set.has(f.kind));
 }
 
-function validateFileFlag(flags, key, stderr) {
-  if (flags[key] === undefined) return true;
-  if (typeof flags[key] !== 'string' || !flags[key].trim()) {
-    stderr.write(`Error: --${key} requires a file path\n`);
-    return false;
-  }
-  return true;
-}
-
 function writeReportFile(filePath, content) {
   const resolved = path.resolve(filePath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -135,6 +138,12 @@ export async function runCli(argv, io = {}) {
     return 0;
   }
 
+  const flagError = Object.hasOwn(COMMAND_FLAGS, cmd) ? findFlagError(cmd, flags, COMMAND_FLAGS[cmd]) : null;
+  if (flagError) {
+    stderr.write(`Error: ${flagError}\n`);
+    return 2;
+  }
+
   if (cmd === 'mcp') {
     startMcpServer();
     return null; // keeps event loop running on stdio
@@ -146,9 +155,6 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check audit requires a <url>\n');
       return 2;
     }
-    if (!validateFileFlag(flags, 'html', stderr)) return 2;
-    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
-    if (!validateFileFlag(flags, 'sarif', stderr)) return 2;
     const viewports = parseViewportsFlag(flags.viewports);
     const height = flags.height ? Number(flags.height) : 900;
     const minTargetPx = flags['min-target'] ? Number(flags['min-target']) : null;
@@ -265,9 +271,6 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check diff requires <before.json> <after.json>\n');
       return 2;
     }
-    if (!validateFileFlag(flags, 'html', stderr)) return 2;
-    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
-    if (!validateFileFlag(flags, 'sarif', stderr)) return 2;
     const beforeData = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
     const afterData = JSON.parse(fs.readFileSync(afterFile, 'utf8'));
     const report = diff(beforeData, afterData);
@@ -300,9 +303,6 @@ export async function runCli(argv, io = {}) {
       stderr.write('Error: spatial-check replay requires a <dir>\n');
       return 2;
     }
-    if (!validateFileFlag(flags, 'html', stderr)) return 2;
-    if (!validateFileFlag(flags, 'junit', stderr)) return 2;
-    if (!validateFileFlag(flags, 'sarif', stderr)) return 2;
     const result = replayRecording(dir);
     if (flags.html) {
       writeReportFile(flags.html, formatHtmlReport(result, { title: result.name }));
