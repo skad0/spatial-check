@@ -50,6 +50,20 @@ export function captureDomSnapshot(options = {}) {
     within(el, '[data-spatial-ignore]') ||
     ignoreSelectors.some((sel) => within(el, sel));
 
+  const nthCache = new WeakMap();
+  const nthOfType = (el) => {
+    const parent = el.parentNode;
+    if (!parent || !parent.children) return 1;
+    let order = nthCache.get(parent);
+    if (!order) {
+      order = new Map();
+      const counts = {};
+      for (const ch of Array.from(parent.children)) order.set(ch, (counts[ch.tagName] = (counts[ch.tagName] || 0) + 1));
+      nthCache.set(parent, order);
+    }
+    return order.get(el) || 1;
+  };
+
   const makeId = (el, parentPath) => {
     const tid = typeof el.getAttribute === 'function' ? el.getAttribute('data-testid') : null;
     let base;
@@ -58,8 +72,7 @@ export function captureDomSnapshot(options = {}) {
     else {
       const tag = el.tagName.toLowerCase();
       const role = typeof el.getAttribute === 'function' ? el.getAttribute('role') : null;
-      let idx = 1;
-      for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === el.tagName) idx++;
+      const idx = nthOfType(el);
       const seg = role ? `${tag}[role="${role}"]:nth-of-type(${idx})` : `${tag}:nth-of-type(${idx})`;
       base = parentPath ? `${parentPath} > ${seg}` : seg;
     }
@@ -73,34 +86,42 @@ export function captureDomSnapshot(options = {}) {
       ? []
       : str.trim().split(/\s+/).filter((p) => p.endsWith('px')).map(parseFloat).filter((v) => Number.isFinite(v) && v > 0);
 
-  const getAuthoredGridRowTokens = (el, doc) => {
-    let raw = el && el.style && el.style.gridTemplateRows ? String(el.style.gridTemplateRows).trim() : '';
+  /** `[a] 48px repeat(2, auto)` -> `['48px', 'auto', 'auto']`, or null when the count is not static. */
+  const splitTracks = (raw) => {
+    const tokens = [];
+    const re = /\[[^\]]*\]|repeat\(\s*([^,]+),((?:[^()]|\([^()]*\))*)\)|[^\s([]+(?:\((?:[^()]|\([^()]*\))*\))?/g;
+    for (const [token, count, body] of String(raw || '').matchAll(re)) {
+      if (token.startsWith('[')) continue;
+      if (count === undefined) tokens.push(token);
+      else if (!/^\d+$/.test(count.trim())) return null;
+      else for (let i = 0; i < Number(count); i++) tokens.push(...(splitTracks(body) || []));
+    }
+    return tokens;
+  };
+
+  /**
+   * Row sizes as authored. `getComputedStyle` reports used sizes, where an `auto` row that grew to
+   * fit looks the same as a fixed one, so only the computed value can tell them apart.
+   */
+  const authoredRows = (el, doc) => {
+    if (typeof el.computedStyleMap === 'function') {
+      const style = el.computedStyleMap();
+      const template = String(style.get('grid-template-rows') || '');
+      const implicit = splitTracks(style.get('grid-auto-rows'));
+      return { explicit: template === 'none' ? [] : splitTracks(template), implicit: implicit?.length === 1 ? implicit[0] : 'auto' };
+    }
+    // Firefox: last matching top-level rule. Unknown sizes count as flexible.
+    let raw = (el.style && el.style.gridTemplateRows) || '';
     if (!raw && doc && doc.styleSheets) {
       for (const sheet of Array.from(doc.styleSheets)) {
-        let rules;
-        try {
-          rules = sheet.cssRules;
-        } catch {
-          continue;
-        }
-        if (!rules) continue;
-        for (const rule of Array.from(rules)) {
-          if (rule && rule.selectorText && rule.style && rule.style.gridTemplateRows) {
-            if (matches(el, rule.selectorText)) {
-              raw = String(rule.style.gridTemplateRows).trim();
-            }
-          }
+        let rules = null;
+        try { rules = sheet.cssRules; } catch { /* cross-origin stylesheet */ }
+        for (const rule of Array.from(rules || [])) {
+          if (rule?.selectorText && rule.style?.gridTemplateRows && matches(el, rule.selectorText)) raw = rule.style.gridTemplateRows;
         }
       }
     }
-    if (!raw || raw === 'none') return null;
-    return raw.split(/\s+/).filter(Boolean);
-  };
-
-  const isFlexibleRowToken = (tok) => {
-    if (!tok) return false;
-    const t = tok.toLowerCase();
-    return t === 'auto' || t === 'min-content' || t === 'max-content' || t.startsWith('minmax(') || t.startsWith('fit-content(');
+    return { explicit: splitTracks(raw), implicit: 'auto' };
   };
 
   const trackIndex = (pos, start, tracks, gap) => {
@@ -143,27 +164,77 @@ export function captureDomSnapshot(options = {}) {
     return clean.slice(0, maxTextLength);
   };
 
-  const detectPeerGroup = (el, parentEl, parentId, parentCs) => {
+  const firstClass = (el) => (typeof el.className === 'string' ? el.className.trim().split(/\s+/)[0] || '' : '');
+  const peerCache = new WeakMap();
+
+  /**
+   * In-flow children of a row or grid that share a tag, class and width, mapped to a group suffix.
+   * Items of different widths are different things (a thumbnail and its text), not peers.
+   */
+  const peersOf = (parentEl, win) => {
+    let peers = peerCache.get(parentEl);
+    if (peers) return peers;
+    peers = new Map();
+    peerCache.set(parentEl, peers);
+    const kinds = new Map();
+    for (const ch of Array.from(parentEl.children || [])) {
+      const { position } = win.getComputedStyle(ch);
+      if (position === 'absolute' || position === 'fixed') continue;
+      const kind = `${ch.tagName.toLowerCase()}${firstClass(ch) ? `.${firstClass(ch)}` : ''}`;
+      if (!kinds.has(kind)) kinds.set(kind, []);
+      kinds.get(kind).push({ el: ch, width: ch.getBoundingClientRect().width });
+    }
+    for (const [kind, items] of kinds) {
+      items.sort((a, b) => a.width - b.width);
+      let start = 0;
+      for (let i = 1; i <= items.length; i++) {
+        if (i < items.length && items[i].width <= items[i - 1].width * 1.02 + 1) continue;
+        if (i - start >= 2) {
+          const suffix = start > 0 || i < items.length ? `${kind}~${round(items[start].width)}` : kind;
+          for (const item of items.slice(start, i)) peers.set(item.el, suffix);
+        }
+        start = i;
+      }
+    }
+    return peers;
+  };
+
+  const detectPeerGroup = (el, parentEl, parentId, parentCs, win) => {
     const explicit = typeof el.getAttribute === 'function' ? el.getAttribute('data-spatial-peer-group') : null;
     if (explicit) return explicit;
     if (!parentEl || !parentCs) return null;
     const d = parentCs.display || '';
     const isRow = d === 'grid' || d === 'inline-grid' || ((d === 'flex' || d === 'inline-flex') && (parentCs.flexDirection || '').startsWith('row'));
     if (!isRow) return null;
-    const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter(Boolean)[0] || '' : '';
-    const cardLike = el.tagName === 'LI' || el.tagName === 'ARTICLE' || (typeof el.getAttribute === 'function' && el.getAttribute('role') === 'listitem') || (cls !== '' && el.children && el.children.length > 0);
-    if (!cardLike) return null;
-    let peers = 0;
-    for (const ch of parentEl.children || []) {
-      const chCls = typeof ch.className === 'string' ? ch.className.trim().split(/\s+/).filter(Boolean)[0] || '' : '';
-      if (ch.tagName === el.tagName && chCls === cls) peers++;
-    }
-    return peers >= 2 ? `${parentId || 'root'}:${el.tagName.toLowerCase()}${cls ? '.' + cls : ''}` : null;
+    const cardLike = el.tagName === 'LI' || el.tagName === 'ARTICLE' || (typeof el.getAttribute === 'function' && el.getAttribute('role') === 'listitem') || (firstClass(el) !== '' && el.children && el.children.length > 0);
+    const suffix = cardLike ? peersOf(parentEl, win).get(el) : null;
+    return suffix ? `${parentId || 'root'}:${suffix}` : null;
+  };
+
+  /** Content hidden from sight but kept for assistive technology, e.g. Tailwind's `sr-only`. */
+  const isVisuallyHidden = (cs, r) =>
+    (r.width <= 2 && r.height <= 2 && cs.overflowX !== 'visible' && cs.overflowY !== 'visible') ||
+    /^inset\((?:50|100)%/.test(cs.clipPath || '') ||
+    /^rect\((?:0px|1px)(?:,? (?:0px|1px)){3}\)$/.test(cs.clip || '');
+
+  const isRtl = window.getComputedStyle(document.documentElement || document.body).direction === 'rtl';
+  /** Entirely outside every area the user can scroll to: skip links, closed off-canvas drawers. */
+  const isUnreachable = (isAnchored, box) => {
+    const right = box.x + box.w;
+    if (isAnchored) return right - scrollX <= 0 || box.x - scrollX >= vpW || box.y + box.h - scrollY <= 0 || box.y - scrollY >= vpH;
+    return (isRtl ? box.x >= vpW : right <= 0) || box.y + box.h <= 0;
+  };
+
+  const clipIntentOf = (cs) => {
+    if (cs.clipPath && cs.clipPath !== 'none') return 'both';
+    const clamps = Boolean(cs.webkitLineClamp) && cs.webkitLineClamp !== 'none';
+    if (cs.textOverflow === 'ellipsis') return clamps ? 'both' : 'x';
+    return clamps ? 'y' : null;
   };
 
   const authoredRowCache = new WeakMap();
 
-  const walk = (el, parentId, parentEl, parentCs, parentRect, parentPath, offsetX, offsetY, ownerWin) => {
+  const walk = (el, parentId, parentEl, parentCs, parentRect, parentPath, offsetX, offsetY, ownerWin, context = {}) => {
     if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return 0;
     const win = ownerWin || window;
     const cs = win.getComputedStyle(el);
@@ -173,7 +244,7 @@ export function captureDomSnapshot(options = {}) {
       boxless.add(el);
       const path = makeId(el, parentPath);
       const kids = [...Array.from(el.children || []), ...Array.from((el.shadowRoot && el.shadowRoot.children) || [])];
-      return kids.reduce((n, ch) => n + walk(ch, parentId, parentEl, parentCs, parentRect, path, offsetX, offsetY, win), 0);
+      return kids.reduce((n, ch) => n + walk(ch, parentId, parentEl, parentCs, parentRect, path, offsetX, offsetY, win, context), 0);
     }
 
     const r = el.getBoundingClientRect();
@@ -195,37 +266,27 @@ export function captureDomSnapshot(options = {}) {
       const cTracks = parsePxTracks(parentCs.gridTemplateColumns);
       const rGap = parseFloat(parentCs.rowGap) || 0;
       const cGap = parseFloat(parentCs.columnGap) || 0;
-      if (rTracks.length > 0) {
-        const startNum = parseInt(cs.gridRowStart, 10);
-        const startIdx = Number.isFinite(startNum) && startNum >= 1
-          ? Math.min(startNum - 1, rTracks.length - 1)
+      // Named lines and negative numbers cannot be mapped to a track from here.
+      const [, startLine] = /^(auto|\d+)$/.exec(cs.gridRowStart || 'auto') || [];
+      const [, endLine, spanCount] = /^(auto|\d+|span (\d+))$/.exec(cs.gridRowEnd || 'auto') || [];
+      if (rTracks.length > 0 && startLine && endLine) {
+        const startIdx = startLine !== 'auto'
+          ? Math.min(Number(startLine) - 1, rTracks.length - 1)
           : trackIndex(r.top, parentRect.top + (parseFloat(parentCs.paddingTop) || 0) + (parseFloat(parentCs.borderTopWidth) || 0), rTracks, rGap);
-        const endStr = cs.gridRowEnd || '';
-        const spanM = /span\s+(\d+)/.exec(endStr);
-        const span = spanM ? Math.max(1, parseInt(spanM[1], 10))
-          : (/^\d+$/.test(endStr) && Number.isFinite(startNum)) ? Math.max(1, parseInt(endStr, 10) - startNum) : 1;
-        const endIdx = Math.min(rTracks.length, startIdx + span);
+        const span = spanCount ? Number(spanCount) : endLine !== 'auto' && startLine !== 'auto' ? Number(endLine) - Number(startLine) : 1;
+        const endIdx = Math.min(rTracks.length, startIdx + Math.max(1, span));
         gridRow = startIdx + 1;
 
-        let authoredTokens = authoredRowCache.get(parentEl);
-        if (authoredTokens === undefined) {
-          authoredTokens = getAuthoredGridRowTokens(parentEl, win.document);
-          authoredRowCache.set(parentEl, authoredTokens);
+        let authored = authoredRowCache.get(parentEl);
+        if (!authored) {
+          authored = authoredRows(parentEl, win.document);
+          authoredRowCache.set(parentEl, authored);
         }
-        let hasFlexible = false;
-        if (Array.isArray(authoredTokens)) {
-          for (let t = startIdx; t < endIdx; t++) {
-            if (isFlexibleRowToken(authoredTokens[t])) {
-              hasFlexible = true;
-              break;
-            }
-          }
-        }
-        if (!hasFlexible) {
-          let sum = 0;
-          for (let t = startIdx; t < endIdx; t++) sum += rTracks[t];
-          if (endIdx - startIdx > 1) sum += (endIdx - startIdx - 1) * rGap;
-          gridRowTrackPx = round(sum);
+        // Only rows with a fixed authored size can be exceeded; the others grow with their content.
+        const isFixed = (t) => /^[\d.]+px$/.test(authored.explicit?.[t] ?? authored.implicit);
+        const tracks = rTracks.slice(startIdx, endIdx);
+        if (authored.explicit && tracks.every((_, k) => isFixed(startIdx + k))) {
+          gridRowTrackPx = round(tracks.reduce((sum, h) => sum + h, 0) + (tracks.length - 1) * rGap);
         }
       }
       if (cTracks.length > 0) {
@@ -239,19 +300,35 @@ export function captureDomSnapshot(options = {}) {
     const vpLeft = round(r.left + offsetX);
     const vpTop = round(r.top + offsetY);
 
+    const box = { x: round(vpLeft + scrollX), y: round(vpTop + scrollY), w: round(r.width), h: round(r.height) };
+    // An open popover that ends up off-screen is a defect, so only a hidden one is skipped.
+    const isDeclaredHidden = within(el, '[aria-hidden="true"], [inert]');
+    const inherited = {
+      // Hiding a box hides its contents.
+      concealed: Boolean(context.concealed) || isVisuallyHidden(cs, r),
+      // Contents of a fixed box do not scroll with the page either.
+      anchored: Boolean(context.anchored) || cs.position === 'fixed',
+    };
+    const isOffscreen = win === window && box.w > 0 && box.h > 0 && (!isPopover || isDeclaredHidden) && isUnreachable(inherited.anchored, box);
+
     const node = {
       id, parentId, tag,
       role: (typeof el.getAttribute === 'function' ? el.getAttribute('role') : null) || ROLES[tag] || null,
       label: '',
-      rect: { x: round(vpLeft + scrollX), y: round(vpTop + scrollY), w: round(r.width), h: round(r.height) },
+      rect: box,
       viewportRect: { x: vpLeft, y: vpTop, w: round(r.width), h: round(r.height) },
       display: cs.display, position: cs.position,
       overflow: cs.overflow, overflowX: cs.overflowX, overflowY: cs.overflowY,
       scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
       scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
       isLeaf: true, isInteractive, isPopover, isFloating,
-      ignored: isStructural || isIgnored(el),
-      peerGroup: detectPeerGroup(el, parentEl, parentId, parentCs),
+      ignored: isStructural || inherited.concealed || isOffscreen || isIgnored(el),
+      clipIntent: clipIntentOf(cs),
+      allowsOverlap:
+        (Boolean(cs.cssFloat) && cs.cssFloat !== 'none') ||
+        cs.position === 'sticky' ||
+        (cs.display === 'inline' && typeof el.getClientRects === 'function' && el.getClientRects().length > 1),
+      peerGroup: detectPeerGroup(el, parentEl, parentId, parentCs, win),
       gridRow, gridCol, gridRowTrackPx,
       textSnippet: '',
     };
@@ -266,12 +343,12 @@ export function captureDomSnapshot(options = {}) {
 
     if (!isAtomic) {
       for (const ch of elChildren) {
-        emitted += walk(ch, id, el, cs, r, id, offsetX, offsetY, win);
+        emitted += walk(ch, id, el, cs, r, id, offsetX, offsetY, win, inherited);
       }
       if (hasShadow) {
         const shadowPath = `${id}::shadow`;
         for (const ch of Array.from(el.shadowRoot.children)) {
-          emitted += walk(ch, id, el, cs, r, shadowPath, offsetX, offsetY, win);
+          emitted += walk(ch, id, el, cs, r, shadowPath, offsetX, offsetY, win, inherited);
         }
       }
       if (tag === 'iframe') {
@@ -285,7 +362,7 @@ export function captureDomSnapshot(options = {}) {
             const iBodyRect = iDoc.body.getBoundingClientRect();
             const iframePath = `${id}::iframe`;
             for (const ch of Array.from(iDoc.body.children || [])) {
-              emitted += walk(ch, id, iDoc.body, iBodyCs, iBodyRect, iframePath, iOffsetX, iOffsetY, iWin);
+              emitted += walk(ch, id, iDoc.body, iBodyCs, iBodyRect, iframePath, iOffsetX, iOffsetY, iWin, inherited);
             }
           }
         } catch {

@@ -48,6 +48,8 @@ function randomSnapshot({ int, pick, chance }) {
       isPopover,
       isFloating: isPopover || chance(0.1),
       ignored: chance(0.05),
+      clipIntent: pick([null, null, null, 'x', 'y', 'both']),
+      allowsOverlap: chance(0.1),
       peerGroup: chance(0.4) ? pick(['g1', 'g2']) : null,
       gridRow: pick([null, 1, 2]),
       gridCol: pick([null, 1, 2]),

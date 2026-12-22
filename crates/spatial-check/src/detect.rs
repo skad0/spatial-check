@@ -121,6 +121,7 @@ pub(crate) fn sibling_overlaps<'a>(
         let skip = limits.ignores(n)
             || n.is_floating
             || n.is_popover
+            || n.allows_overlap
             || (!n.is_leaf && n.display == "inline")
             || !has_area(n);
         // Top-level nodes are siblings of each other.
@@ -135,6 +136,10 @@ pub(crate) fn sibling_overlaps<'a>(
             for &b in &siblings[i + 1..] {
                 if b.rect.x >= a.rect.right() - floor {
                     break;
+                }
+                // Text on neighbouring lines: line boxes may be shorter than the glyph boxes in them.
+                if a.display == "inline" && b.display == "inline" {
+                    continue;
                 }
                 let (x, y) = a.rect.overlap_xy(b.rect);
                 if x > floor && y > floor {
@@ -258,7 +263,11 @@ pub(crate) fn container_clips<'a>(
     let tol = limits.clip_tol_px;
     let mut hits = Vec::new();
     for node in &snapshot.nodes {
-        if limits.ignores(node) || !has_area(node) || !(node.clips_x() || node.clips_y()) {
+        // Ellipsis, line clamping and clip-path cut content on purpose.
+        let intent = node.clip_intent.as_deref().unwrap_or("");
+        let clips_x = node.clips_x() && !matches!(intent, "x" | "both");
+        let clips_y = node.clips_y() && !matches!(intent, "y" | "both");
+        if limits.ignores(node) || !has_area(node) || !(clips_x || clips_y) {
             continue;
         }
         let n = node.rect;
@@ -271,8 +280,8 @@ pub(crate) fn container_clips<'a>(
             let axis = |clips: bool, start: f64, end: f64| {
                 if clips { start.max(end).max(0.0) } else { 0.0 }
             };
-            let x = axis(node.clips_x(), n.x - c.x, c.right() - n.right());
-            let y = axis(node.clips_y(), n.y - c.y, c.bottom() - n.bottom());
+            let x = axis(clips_x, n.x - c.x, c.right() - n.right());
+            let y = axis(clips_y, n.y - c.y, c.bottom() - n.bottom());
             if x > tol || y > tol {
                 hits.push(ClipHit {
                     node,
@@ -290,8 +299,8 @@ pub(crate) fn container_clips<'a>(
         let scroll = |clips: bool, content: f64, client: f64| {
             if clips && client > 0.0 { content - client } else { 0.0 }
         };
-        let x = scroll(node.clips_x(), node.scroll_width, node.client_width);
-        let y = scroll(node.clips_y(), node.scroll_height, node.client_height);
+        let x = scroll(clips_x, node.scroll_width, node.client_width);
+        let y = scroll(clips_y, node.scroll_height, node.client_height);
         if x > tol || y > tol {
             hits.push(ClipHit {
                 node,

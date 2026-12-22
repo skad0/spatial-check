@@ -123,7 +123,7 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
 
   for (const n of snapshot.nodes || []) {
     if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
-    if (n.isFloating || n.isPopover) continue;
+    if (n.isFloating || n.isPopover || n.allowsOverlap) continue;
     // Allow both leaf siblings and non-leaf container siblings (e.g. overlapping cards/sections),
     // while skipping inline non-leaf wrappers whose multi-line bounding boxes legitimately intersect.
     if (!n.isLeaf && n.display === 'inline') continue;
@@ -140,14 +140,27 @@ export function detectSiblingOverlaps(snapshot, opts = {}) {
   const hits = [];
   for (const siblings of groups.values()) {
     if (siblings.length < 2) continue;
-    // Sweep-line sorted by rect.x for O(N log N) average performance on large containers.
-    const sorted = siblings.slice().sort((a, b) => a.rect.x - b.rect.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    // Sweep along the axis the siblings are spread over, so a long list is not compared pairwise.
+    const spread = (pos) => {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const n of siblings) {
+        lo = Math.min(lo, n.rect[pos]);
+        hi = Math.max(hi, n.rect[pos]);
+      }
+      return hi - lo;
+    };
+    const [pos, size] = spread('y') > spread('x') ? ['y', 'h'] : ['x', 'w'];
+    const sorted = siblings.slice().sort((a, b) => a.rect[pos] - b.rect[pos]);
     for (let i = 0; i < sorted.length; i++) {
       const a = sorted[i];
       const aRight = a.rect.x + a.rect.w;
+      const aEnd = a.rect[pos] + a.rect[size];
       for (let j = i + 1; j < sorted.length; j++) {
         const b = sorted[j];
-        if (b.rect.x >= aRight - overlapFloorPx) break;
+        if (b.rect[pos] >= aEnd - overlapFloorPx) break;
+        // Text on neighbouring lines: line boxes may be shorter than the glyph boxes in them.
+        if (a.display === 'inline' && b.display === 'inline') continue;
         const ix = Math.min(aRight, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
         const iy = Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y);
         if (ix > overlapFloorPx && iy > overlapFloorPx) {
@@ -300,8 +313,9 @@ export function detectContainerClips(snapshot, opts = {}) {
   for (const n of nodes) {
     if (isNodeIgnored(n, ignoreSet, opts.ignoreSelectors)) continue;
     if (!n.rect || n.rect.w <= 0 || n.rect.h <= 0) continue;
-    const clipX = isClipAxis(n.overflowX, n.overflow);
-    const clipY = isClipAxis(n.overflowY, n.overflow);
+    // Ellipsis, line clamping and clip-path cut content on purpose.
+    const clipX = isClipAxis(n.overflowX, n.overflow) && n.clipIntent !== 'x' && n.clipIntent !== 'both';
+    const clipY = isClipAxis(n.overflowY, n.overflow) && n.clipIntent !== 'y' && n.clipIntent !== 'both';
     if (!clipX && !clipY) continue;
 
     // Check direct non-popover children extending outside container bounds

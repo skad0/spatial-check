@@ -29,6 +29,10 @@ export interface SpatialNode {
   isPopover: boolean;
   isFloating: boolean;
   ignored: boolean;
+  /** Axis on which content is cut on purpose: ellipsis (`x`), line clamp (`y`), clip-path (`both`). */
+  clipIntent?: 'x' | 'y' | 'both' | null;
+  /** The bounding box legitimately intersects siblings: float, sticky, or wrapped inline text. */
+  allowsOverlap?: boolean;
   peerGroup: string | null;
   gridRow: number | null;
   gridCol: number | null;

@@ -42,6 +42,8 @@ This document defines the exact, language-neutral data shapes and behavioral gua
       "isPopover": false,
       "isFloating": false,
       "ignored": false,
+      "clipIntent": null,
+      "allowsOverlap": false,
       "peerGroup": null,
       "gridRow": 1,
       "gridCol": 1,
@@ -57,7 +59,11 @@ This document defines the exact, language-neutral data shapes and behavioral gua
 - An invisible (`visibility: hidden`) or zero-size element is kept with `ignored: true` only when it has visible descendants.
 - Only **visible** nodes are included (`display !== 'none'`, `visibility !== 'hidden'`, `opacity > 0`, non-zero rect unless `isInteractive` for `TARGET_TOO_SMALL` checks).
 - Coordinates are in CSS pixels relative to the document top-left (`getBoundingClientRect()` + `window.scrollX/Y`), except `viewportRect` (optional) for fixed/popover viewport-edge checks.
-- Nodes marked with `ignored: true` (via `data-spatial-ignore` or `options.ignoreSelectors`) are excluded from overlap/clip checks.
+- Nodes with `ignored: true` are excluded from every check. The probe sets it for `data-spatial-ignore`, `options.ignoreSelectors`, visually hidden content (`sr-only`), and elements entirely outside any area the user can scroll to (skip links, closed off-canvas drawers). A popover off-screen is still checked unless it is `aria-hidden` or `inert`.
+- `clipIntent` (`"x"`, `"y"`, `"both"`) marks content cut on purpose by `text-overflow: ellipsis`, line clamping or `clip-path`; `CONTAINER_CLIP` skips that axis.
+- `allowsOverlap` marks floats, sticky elements and inline text wrapped over several lines, whose bounding boxes legitimately intersect siblings.
+- `gridRowTrackPx` is set only when every row the item spans has a fixed authored size. `auto`, `fr` and `minmax()` rows grow with their content and cannot be crushed.
+- An automatic `peerGroup` holds in-flow items of a row or grid with the same tag, first class and width (within 2%). `data-spatial-peer-group` groups items regardless of width.
 
 ---
 

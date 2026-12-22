@@ -173,6 +173,39 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     assert.equal(matcherRes.pass, true);
   });
 
+  it('does not flag deliberate CSS patterns, and still flags the defect each one resembles', async () => {
+    const long = 'A long title that does not fit in the space it is given here';
+    const srOnly = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap';
+    const cases = [
+      ['sr-only', `<h2 style="${srOnly}">${long}</h2><label><input type="checkbox" style="${srOnly}">Dark</label>`, []],
+      ['ellipsis', `<p id="p" style="width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">${long}</p>`, []],
+      ['ellipsis cut vertically', `<p id="p" style="width: 120px; height: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">${long}</p>`, ['CONTAINER_CLIP #p']],
+      ['line clamp', `<p style="width: 120px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical">${long}</p>`, []],
+      ['plain cut-off text', `<p id="p" style="width: 120px; overflow: hidden; white-space: nowrap">${long}</p>`, ['CONTAINER_CLIP #p']],
+      ['wrapped links', `<div style="width: 200px">${`<a href="#">${long}</a> `.repeat(3)}</div>`, []],
+      ['float', '<div><figure style="float: right; width: 90px; height: 90px"></figure><p>Text wraps around it</p></div>', []],
+      ['skip link', '<a href="#" style="position: absolute; left: -9999px">Skip</a>', []],
+      ['closed drawer', '<aside style="position: fixed; top: 0; right: 0; width: 300px; height: 100%; transform: translateX(100%)"><p>x</p></aside>', []],
+      ['half-open drawer', '<aside id="d" style="position: fixed; top: 0; right: 0; width: 300px; height: 100%; transform: translateX(50%)"></aside>', ['HORIZONTAL_OVERFLOW #d']],
+      ['off-screen open menu', '<div id="m" role="menu" style="position: fixed; left: 2000px; width: 100px; height: 40px">x</div>', ['POPOVER_CLIP #m']],
+      ['auto rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: auto auto } } }</style><div class="g"><div style="height: 9px; line-height: 40px">x</div><b>y</b></div>', []],
+      ['fixed rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: repeat(2, 1rem) } } }</style><div class="g"><div id="c" style="height: 60px">x</div></div>', ['GRID_ROW_CRUSH #c']],
+      ['named grid area', '<div style="display: grid; grid-template: \'a\' 20px \'b\' auto \'c\' auto"><div style="grid-row: a / c; height: 300px"></div></div>', []],
+      ['thumbnail beside text', '<div style="display: flex; align-items: start"><a class="t" style="width: 144px; height: 81px"><i>i</i></a><a class="t" style="width: 350px; height: 38px"><i>i</i></a></div>', []],
+      ['uneven cards', '<div style="display: flex; align-items: start"><a class="t" style="width: 144px; height: 81px"><i>i</i></a><a class="t" id="s" style="width: 144px; height: 38px"><i>i</i></a></div>', ['PEER_ASYMMETRY']],
+    ];
+    for (const [name, html, expected] of cases) {
+      await page.setContent(`<style>* { margin: 0 }</style><main>${html}</main>`);
+      const { findings } = audit(await capture(page, { viewports: [1280] }), { minTargetPx: 12 });
+      const actual = findings.map((f) => (f.kind === 'PEER_ASYMMETRY' ? f.kind : `${f.kind} ${f.nodeId}`));
+      assert.deepEqual(actual, expected, name);
+    }
+
+    await page.setContent('<style>* { margin: 0 }</style><div id="app"><header style="position: sticky; top: 0; height: 60px"></header><section style="height: 3000px"></section></div>');
+    await page.evaluate(() => scrollTo(0, 600));
+    assert.deepEqual(audit(await capture(page, { viewports: [1280] })).findings, [], 'sticky header over scrolled content');
+  });
+
   it('restores a size set with setViewportSize and does not resize when capturing the current viewport', async () => {
     const own = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     try {

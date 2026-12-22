@@ -151,6 +151,12 @@ pub struct SpatialNode {
     pub is_floating: bool,
     #[serde(default)]
     pub ignored: bool,
+    /// Axis on which content is cut on purpose (ellipsis, line clamp, clip-path): `x`, `y` or `both`.
+    #[serde(default)]
+    pub clip_intent: Option<String>,
+    /// The bounding box legitimately intersects siblings (float, sticky, wrapped inline text).
+    #[serde(default)]
+    pub allows_overlap: bool,
     #[serde(default)]
     pub peer_group: Option<String>,
     #[serde(default)]
@@ -187,6 +193,8 @@ impl Default for SpatialNode {
             is_popover: false,
             is_floating: false,
             ignored: false,
+            clip_intent: None,
+            allows_overlap: false,
             peer_group: None,
             grid_row: None,
             grid_col: None,
