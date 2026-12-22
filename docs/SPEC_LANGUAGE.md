@@ -44,8 +44,8 @@ flow promo_smoke:
 |---|---|
 | `app <Name> [@ w1, w2, ...]` | Spec name and CSS-pixel/dp/pt viewports (default: `1280, 390`). |
 | `base "<url>"` | Base URL or mobile deep-link prefix prepended to relative `open` paths. |
-| `import "<path>"` | Merge `alias`, `setup`, and `always` rules from another `.ui` file (cycle-safe). |
-| `always:` *(block or inline)* | Global invariants checked at **every** visited state & viewport. |
+| `import "<path>"` | Merge `alias`, `setup`, and `always` rules from another `.ui` file (cycle-safe). A local `layout:` overrides the imported one; imported states are not merged. |
+| `always:` *(block or inline)* | Global invariants checked at **every** visited state & viewport. All six layout rules stay on unless a `layout:` or `no-*` clause narrows them. |
 | `alias <name> = <trigger>` | Reusable verb or multi-trigger alias (e.g. `click \| tap`, `click \| tap \| press Enter`). |
 | `setup <Name>:` | Reusable action/hook sequence invoked via `use <Name>`. |
 | `state <Name> [(<entry>)]:` | UI state with assertions, layout/diff overrides, and outgoing transitions. |
@@ -70,6 +70,7 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 - **Plain text:** `"Order summary"` — matches visible text, label, placeholder, or accessible name.
 - **Role + name:** `button "Pay now"`, `dialog "Delete?"`, `heading "Billing"`, `link "Docs"`, `textbox "Email"`, `menuitem "Delete"`, `tab "Billing"`.
 - **Container role + items:** `menu ["Edit", "Delete"]`, `list ["Item 1", "Item 2"]` — asserts the container role AND every listed item are visible.
+- Unknown roles and unquoted `see` text are syntax errors, so a typo cannot silently pass a `not see`.
 - **Backdrop:** `outside` — clicks/taps outside open menus/dialogs (`(2, 2)`).
 
 ---
@@ -102,7 +103,7 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 | `hover` | `hover "Info"` | Pointer hover (skipped on mobile drivers without hover). |
 | `swipe` | `swipe left on "Carousel"` | Directional drag (`left`/`right`/`up`/`down`). |
 | `scroll` | `scroll down` / `scroll to "Footer"` | Viewport scroll or scroll element into view. |
-| `wait` | `wait "Loaded"` / `wait 300ms` | Waits for visible target or fixed duration. |
+| `wait` | `wait "Loaded"` / `wait 300ms` / `wait 2s` | Waits for visible target or fixed duration. |
 | `do` / `use` | `do seed(n: 1)` / `use LoggedIn` | Runs companion hook or reusable `setup` block. |
 
 ---

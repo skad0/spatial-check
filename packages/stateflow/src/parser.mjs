@@ -83,7 +83,49 @@ const KNOWN_ROLES = new Set([
   'navigation',
   'main',
   'form',
+  'alert',
+  'alertdialog',
+  'article',
+  'cell',
+  'columnheader',
+  'combobox',
+  'complementary',
+  'contentinfo',
+  'figure',
+  'grid',
+  'gridcell',
+  'group',
+  'log',
+  'menubar',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'progressbar',
+  'radiogroup',
+  'region',
+  'row',
+  'rowheader',
+  'search',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'status',
+  'switch',
+  'table',
+  'tablist',
+  'tabpanel',
+  'text',
+  'timer',
+  'toolbar',
+  'tree',
+  'treeitem',
 ]);
+
+const QUOTED_RE = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/;
+const SCROLL_DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
+const TARGET_REQUIRED_VERBS = new Set(['click', 'double-click', 'tap', 'hover', 'fill', 'clear', 'select']);
+// IRs whose `always` block (own or imported) names layout rules explicitly, so importers can inherit them.
+const explicitLayoutIrs = new WeakSet();
 
 const KNOWN_VERBS = new Set([
   'open',
@@ -227,7 +269,7 @@ function parseHookArgs(argStr) {
   return named;
 }
 
-function parseTarget(raw, lineNum, sourceLine) {
+function parseTarget(raw, lineNum, sourceLine, { requireQuoted = false } = {}) {
   const s = raw.trim();
   if (!s) return null;
   if (s === 'outside') return { kind: 'outside' };
@@ -246,11 +288,25 @@ function parseTarget(raw, lineNum, sourceLine) {
   }
 
   // Quoted plain text
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+  if (QUOTED_RE.test(s)) {
     return { text: unquote(s, lineNum, sourceLine) };
   }
 
-  // Bare token (e.g. Escape, Meta+K, down, 300ms)
+  // A target that can never match must not parse: `not see <typo>` would always pass.
+  const unknownRole = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:["'[])/.exec(s);
+  if (unknownRole && !KNOWN_ROLES.has(unknownRole[1])) {
+    throw new StateflowSyntaxError(`Unknown role "${unknownRole[1]}" in target ${s}`, lineNum, 1, sourceLine);
+  }
+  if (requireQuoted || unknownRole) {
+    throw new StateflowSyntaxError(
+      `Invalid target ${s} — use "text", role "name", or role ["item", ...]`,
+      lineNum,
+      1,
+      sourceLine,
+    );
+  }
+
+  // Bare token used as action text (e.g. `click Save`)
   return { raw: s };
 }
 
@@ -300,12 +356,16 @@ function parseSingleActionStep(rawStep, lineNum, sourceLine) {
     if (toM) {
       return { kind: 'action', verbs: ['scroll'], target: parseTarget(toM[1], lineNum, sourceLine) };
     }
-    return { kind: 'action', verbs: ['scroll'], direction: (rest || 'down').toLowerCase() };
+    const direction = (rest || 'down').toLowerCase();
+    if (!SCROLL_DIRECTIONS.has(direction)) {
+      throw new StateflowSyntaxError(`Expected scroll direction (up|down|left|right) or \`to <target>\`, got "${rest}"`, lineNum, 1, sourceLine);
+    }
+    return { kind: 'action', verbs: ['scroll'], direction };
   }
 
   // `fill "Target" = "Value"` or `select "Country" = "Canada"`
   const eqParts = splitTopLevel(rest, '=');
-  if (eqParts.length === 2 && (verbs.includes('fill') || verbs.includes('select'))) {
+  if (eqParts.length === 2) {
     return {
       kind: 'action',
       verbs,
@@ -326,11 +386,15 @@ function parseSingleActionStep(rawStep, lineNum, sourceLine) {
     return { kind: 'action', verbs: ['open'], url: unquote(rest, lineNum, sourceLine) };
   }
 
-  // `wait 300ms` or `wait "Order summary"`
+  // `wait 300ms`, `wait 2s` or `wait "Order summary"`
   if (verbs.length === 1 && verbs[0] === 'wait') {
-    const msM = /^(\d+)\s*ms$/i.exec(rest);
-    if (msM) return { kind: 'action', verbs: ['wait'], durationMs: Number(msM[1]) };
-    return { kind: 'action', verbs: ['wait'], target: parseTarget(rest, lineNum, sourceLine) };
+    const durM = /^(\d+(?:\.\d+)?)\s*(ms|s)$/i.exec(rest);
+    if (durM) {
+      const scale = durM[2].toLowerCase() === 's' ? 1000 : 1;
+      return { kind: 'action', verbs: ['wait'], durationMs: Math.round(Number(durM[1]) * scale) };
+    }
+    if (!rest) throw new StateflowSyntaxError('wait requires a duration (300ms, 2s) or a target', lineNum, 1, sourceLine);
+    return { kind: 'action', verbs: ['wait'], target: parseTarget(rest, lineNum, sourceLine, { requireQuoted: true }) };
   }
 
   return {
@@ -446,6 +510,16 @@ function expandBranchWithAliases(branch, aliases) {
   return chains;
 }
 
+function expandSequenceWithAliases(steps, aliases) {
+  // Entry/setup sequences are not graph edges, so a mixed alias resolves to its first variant.
+  return steps.flatMap((step) => expandStepWithAliases(step, aliases)[0]);
+}
+
+function namesLayoutRules(text) {
+  if (/^forbid\b/i.test(text)) return false;
+  return splitTopLevel(text, ',').some((part) => /^layout\s*:/i.test(part) || part.toLowerCase() in LAYOUT_RULE_MAP);
+}
+
 function applyInvariantLine(targetObj, lineText, lineNum, sourceLine) {
   const s = lineText.trim();
   if (!s) return;
@@ -455,8 +529,14 @@ function applyInvariantLine(targetObj, lineText, lineNum, sourceLine) {
   if (layoutM) {
     const tokens = splitTopLevel(layoutM[1], ',');
     const rules = new Set(targetObj.layoutRules || []);
-    for (const tok of tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
       const low = tok.toLowerCase();
+      if (/^(?:tap\s*>=|min-tap\s*:|forbid\b)/i.test(tok)) {
+        // `layout: strict, tap >= 24px, forbid /a/, /b/` — the remaining clauses are not layout rules.
+        applyInvariantLine(targetObj, tokens.slice(i).join(', '), lineNum, sourceLine);
+        break;
+      }
       if (low === 'strict' || low === 'all') {
         for (const r of ALL_LAYOUT_RULES) rules.add(r);
       } else if (low === 'none') {
@@ -497,8 +577,14 @@ function applyInvariantLine(targetObj, lineText, lineNum, sourceLine) {
 
   // Inline comma-separated mix on a single line (e.g. `no overflow, no overlap, tap >= 24px, forbid /foo/`)
   const parts = splitTopLevel(s, ',');
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     const low = part.toLowerCase();
+    if (/^forbid\b/i.test(part) && parts.length > 1) {
+      // `forbid` takes a comma-separated list, so it owns the rest of the line.
+      applyInvariantLine(targetObj, parts.slice(i).join(', '), lineNum, sourceLine);
+      return;
+    }
     if (LAYOUT_RULE_MAP[low]) {
       targetObj.layoutRules = targetObj.layoutRules || [];
       if (!targetObj.layoutRules.includes(LAYOUT_RULE_MAP[low])) {
@@ -522,13 +608,41 @@ export function validateStateGraph(ir) {
     return { valid: false, errors, warnings };
   }
 
-  // Validate transition endpoints & setup refs
-  for (const [name, st] of Object.entries(ir.states)) {
-    for (const step of st.entry || []) {
-      if (step.kind === 'use' && !ir.setups[step.setup]) {
-        errors.push(`State "${name}" references undefined setup "${step.setup}"`);
-      }
+  const setups = ir.setups || {};
+  const checkStep = (owner, step) => {
+    if (step.kind === 'use' && !setups[step.setup]) {
+      errors.push(`${owner} references undefined setup "${step.setup}"`);
     }
+    if (step.kind !== 'action') return;
+    const verbs = step.verbs || [];
+    for (const v of verbs) {
+      if (!KNOWN_VERBS.has(v)) errors.push(`${owner} uses unknown verb or undefined alias "${v}"`);
+    }
+    const needsTarget = verbs.find((v) => TARGET_REQUIRED_VERBS.has(v));
+    if (needsTarget && !step.target) errors.push(`${owner} uses "${needsTarget}" without a target`);
+    const takesValue = verbs.includes('fill') || verbs.includes('select');
+    if (takesValue && step.value === undefined) {
+      errors.push(`${owner} uses "${verbs.join('|')}" without a value (expected: ${verbs[0]} "Field" = "value")`);
+    } else if (!takesValue && step.value !== undefined && verbs.every((v) => KNOWN_VERBS.has(v))) {
+      errors.push(`${owner} gives a value to "${verbs.join('|')}", which does not accept one`);
+    }
+  };
+
+  // Validate entry steps, setups (including `use` cycles) & transition endpoints
+  for (const [name, st] of Object.entries(ir.states)) {
+    for (const step of st.entry || []) checkStep(`State "${name}"`, step);
+  }
+  const reachesSetup = (from, goal, seen = new Set()) =>
+    (setups[from] || []).some((step) => {
+      if (step.kind !== 'use') return false;
+      if (step.setup === goal) return true;
+      if (seen.has(step.setup)) return false;
+      seen.add(step.setup);
+      return reachesSetup(step.setup, goal, seen);
+    });
+  for (const [name, steps] of Object.entries(setups)) {
+    for (const step of steps) checkStep(`Setup "${name}"`, step);
+    if (reachesSetup(name, name)) errors.push(`Setup "${name}" uses itself recursively`);
   }
 
   const adj = new Map([...stateNames].map((s) => [s, []]));
@@ -537,18 +651,7 @@ export function validateStateGraph(ir) {
     if (!stateNames.has(tr.to)) errors.push(`Transition "${tr.id}" targets undefined state "${tr.to}"`);
     else adj.get(tr.from)?.push(tr.to);
 
-    for (const step of tr.steps) {
-      if (step.kind === 'use' && !ir.setups[step.setup]) {
-        errors.push(`Transition "${tr.id}" references undefined setup "${step.setup}"`);
-      }
-      if (step.kind === 'action') {
-        for (const v of step.verbs || []) {
-          if (!KNOWN_VERBS.has(v)) {
-            errors.push(`Transition "${tr.id}" uses unknown verb or undefined alias "${v}"`);
-          }
-        }
-      }
-    }
+    for (const step of tr.steps) checkStep(`Transition "${tr.id}"`, step);
   }
 
   // Validate flows
@@ -628,6 +731,15 @@ export function parseStateflow(source, options = {}) {
   };
 
   let explicitAlwaysLayout = false;
+  const importWarnings = [];
+  const applyAlways = (text, lineNum, original) => {
+    if (!explicitAlwaysLayout && namesLayoutRules(text)) {
+      ir.always.layoutRules = [];
+      explicitAlwaysLayout = true;
+      explicitLayoutIrs.add(ir);
+    }
+    applyInvariantLine(ir.always, text, lineNum, original);
+  };
   const aliasMap = new Map();
   let currentBlock = null; // { kind: 'always'|'setup'|'state'|'flow', name?, indent }
   const rawTransitions = [];
@@ -647,11 +759,7 @@ export function parseStateflow(source, options = {}) {
 
     if (currentBlock) {
       if (currentBlock.kind === 'always') {
-        if (!explicitAlwaysLayout && /^(?:layout\s*:|no[\s-]|symmetric-peers)/i.test(trimmed)) {
-          ir.always.layoutRules = [];
-          explicitAlwaysLayout = true;
-        }
-        applyInvariantLine(ir.always, trimmed, lineNum, original);
+        applyAlways(trimmed, lineNum, original);
         continue;
       }
 
@@ -704,7 +812,7 @@ export function parseStateflow(source, options = {}) {
         const seeM = /^(not\s+)?see\s+([\s\S]+)$/.exec(trimmed);
         if (seeM) {
           const negated = Boolean(seeM[1]);
-          const targets = splitTopLevel(seeM[2], ',').map((t) => parseTarget(t, lineNum, original));
+          const targets = splitTopLevel(seeM[2], ',').map((t) => parseTarget(t, lineNum, original, { requireQuoted: true }));
           for (const target of targets) {
             st.assertions.push({ kind: 'see', negated, target });
             st.assertionLines.push(lineNum);
@@ -791,6 +899,14 @@ export function parseStateflow(source, options = {}) {
         if (subIr.always.minTargetPx !== null && ir.always.minTargetPx === null) {
           ir.always.minTargetPx = subIr.always.minTargetPx;
         }
+        if (explicitLayoutIrs.has(subIr) && !explicitAlwaysLayout) {
+          ir.always.layoutRules = [...subIr.always.layoutRules];
+          explicitLayoutIrs.add(ir);
+        }
+        const ignoredStates = Object.keys(subIr.states);
+        if (ignoredStates.length > 0) {
+          importWarnings.push(`Import "${impPath}" declares state(s) that are not merged: ${ignoredStates.join(', ')}`);
+        }
         for (const f of subIr.always.forbiddenText) {
           ir.always.forbiddenText.push(f);
         }
@@ -801,11 +917,7 @@ export function parseStateflow(source, options = {}) {
     const alwaysBlockM = /^always\s*:\s*([\s\S]*)$/.exec(trimmed);
     if (alwaysBlockM) {
       if (alwaysBlockM[1]) {
-        if (!explicitAlwaysLayout) {
-          ir.always.layoutRules = [];
-          explicitAlwaysLayout = true;
-        }
-        applyInvariantLine(ir.always, alwaysBlockM[1], lineNum, original);
+        applyAlways(alwaysBlockM[1], lineNum, original);
       } else {
         currentBlock = { kind: 'always', indent };
       }
@@ -868,6 +980,9 @@ export function parseStateflow(source, options = {}) {
     ir.entryStates.push(stateKeys[0]);
   }
 
+  for (const st of Object.values(ir.states)) st.entry = expandSequenceWithAliases(st.entry, aliasMap);
+  for (const name of Object.keys(ir.setups)) ir.setups[name] = expandSequenceWithAliases(ir.setups[name], aliasMap);
+
   // Expand transitions (disjunction branches + aliases + optional verb-combo expansion)
   const edgeCounters = new Map();
   for (const rt of rawTransitions) {
@@ -914,6 +1029,7 @@ export function parseStateflow(source, options = {}) {
 
   if (!options._skipValidation) {
     ir.validation = validateStateGraph(ir);
+    ir.validation.warnings.push(...importWarnings);
   }
   return ir;
 }

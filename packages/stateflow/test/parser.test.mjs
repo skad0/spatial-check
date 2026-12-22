@@ -194,4 +194,76 @@ flow bad_flow:
     assert.ok(badIr.validation.errors.some((e) => e.includes('no direct transition')));
     assert.ok(badIr.validation.warnings.some((w) => w.includes('Orphan') && w.includes('unreachable')));
   });
+
+  const wrap = (body, head = '') => `app T @ 1280\n${head}state S (open "/"):\n${body}`;
+
+  it('parses every ARIA role it documents and rejects targets that could never match', () => {
+    const ir = parseStateflow(wrap('  not see alert "Failed", combobox "Country", switch "Dark mode"\n'));
+    assert.deepEqual(ir.states.S.assertions.map((a) => a.target.role), ['alert', 'combobox', 'switch']);
+    for (const bad of ['not see alrt "Failed"', 'not see Oops', 'see button', 'see menuu ["Edit"]', 'see "a" "b"']) {
+      assert.throws(() => parseStateflow(wrap(`  ${bad}\n`)), (e) => e instanceof StateflowSyntaxError && e.line === 3, bad);
+    }
+  });
+
+  it('keeps layout rules when an inline always only adds other invariants', () => {
+    const tap = parseStateflow(wrap('  see "x"\n', 'always: tap >= 24px\n'));
+    assert.equal(tap.always.layoutRules.length, 6);
+    assert.equal(tap.always.minTargetPx, 24);
+
+    const mixed = parseStateflow(wrap('  see "x"\n', 'always: layout: strict, tap >= 24px, forbid /a/, "b"\n'));
+    assert.equal(mixed.always.layoutRules.length, 6);
+    assert.equal(mixed.always.minTargetPx, 24);
+    assert.equal(mixed.always.forbiddenText.length, 2);
+
+    const narrowed = parseStateflow(wrap('  see "x"\n', 'always: tap >= 24px, no overflow\n'));
+    assert.deepEqual(narrowed.always.layoutRules, ['HORIZONTAL_OVERFLOW']);
+  });
+
+  it('validates and alias-expands entry and setup steps', () => {
+    const ok = parseStateflow('app T\nalias go = click | tap\nsetup L:\n  go "Login"\nstate S:\n  entry: use L then go "Start"\n  see "x"\n');
+    assert.equal(ok.validation.valid, true, ok.validation.errors.join());
+    assert.deepEqual(ok.setups.L[0].verbs, ['click', 'tap']);
+    assert.deepEqual(ok.states.S.entry[1].verbs, ['click', 'tap']);
+
+    const bad = parseStateflow('app T\nsetup L:\n  clik "Login"\nsetup Loop:\n  use Loop\nstate S:\n  entry: use L then taap "Start"\n  see "x"\n');
+    const errors = bad.validation.errors.join('\n');
+    assert.match(errors, /Setup "L" uses unknown verb or undefined alias "clik"/);
+    assert.match(errors, /State "S" uses unknown verb or undefined alias "taap"/);
+    assert.match(errors, /Setup "Loop" uses itself recursively/);
+  });
+
+  it('accepts second-based waits and rejects incomplete actions', () => {
+    assert.equal(parseStateflow(wrap('  -> wait 1.5s => S\n')).transitions[0].steps[0].durationMs, 1500);
+    assert.throws(() => parseStateflow(wrap('  -> wait 2sec => S\n')), StateflowSyntaxError);
+    assert.throws(() => parseStateflow(wrap('  -> scroll sideways => S\n')), StateflowSyntaxError);
+    for (const [step, re] of [['fill "Email"', /without a value/], ['click', /without a target/], ['click "A" = "B"', /does not accept one/]]) {
+      assert.match(parseStateflow(wrap(`  -> ${step} => S\n`)).validation.errors.join(), re);
+    }
+  });
+
+  it('merges imported always layout rules, lets the importer override them, and warns about dropped states', () => {
+    const files = { 'c.ui': 'always:\n  layout: no-overflow\nstate Lost:\n  see "x"\n' };
+    const resolveImport = (p) => ({ source: files[p], baseDir: '.' });
+    const inherited = parseStateflow(wrap('  see "x"\n', 'import "c.ui"\n'), { resolveImport });
+    assert.deepEqual(inherited.always.layoutRules, ['HORIZONTAL_OVERFLOW']);
+    assert.match(inherited.validation.warnings.join(), /Lost/);
+    const overridden = parseStateflow(wrap('  see "x"\n', 'import "c.ui"\nalways: layout: no-clip\n'), { resolveImport });
+    assert.deepEqual(overridden.always.layoutRules, ['CONTAINER_CLIP']);
+  });
+
+  it('parses every .ui spec shown in the docs', () => {
+    const root = new URL('../../../', import.meta.url);
+    let checked = 0;
+    for (const doc of ['README.md', 'packages/stateflow/README.md', 'docs/SPEC_LANGUAGE.md']) {
+      const text = fs.readFileSync(new URL(doc, root), 'utf8');
+      for (const [, block] of text.matchAll(/```text\n([\s\S]*?)```/g)) {
+        if (!block.startsWith('app ')) continue;
+        const ir = parseStateflow(block);
+        assert.equal(ir.validation.valid, true, `${doc}: ${ir.validation.errors.join()}`);
+        assert.equal(ir.always.layoutRules.length, 6, doc);
+        checked++;
+      }
+    }
+    assert.ok(checked >= 3, `expected at least 3 documented specs, found ${checked}`);
+  });
 });
