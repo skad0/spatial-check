@@ -285,6 +285,40 @@ describe('audit() — all 8 single-state rules', () => {
   });
 });
 
+describe('diff() matches elements by identity, not position', () => {
+  const box = (id, y, text, extra = {}) => ({
+    id, parentId: '#app', tag: 'div', display: 'block', textSnippet: text, isLeaf: true,
+    rect: { x: 0, y, w: 200, h: 20 }, ...extra,
+  });
+  const snap = (...nodes) => ({ viewportId: 'v', viewportWidthPx: 1280, viewportHeightPx: 800, nodes: [{ id: '#app', parentId: null, rect: { x: 0, y: 0, w: 1280, h: 800 } }, ...nodes] });
+  const nth = (i) => `#app > div:nth-of-type(${i})`;
+  const before = snap(box(nth(1), 0, 'A'), box(nth(2), 40, 'B'), box(nth(3), 80, 'C'));
+  const kinds = (after) => diff(before, after).findings.map((f) => `${f.kind} ${f.nodeId} ${f.secondaryNodeId}`);
+
+  it('ignores a prepended, inserted or removed sibling', () => {
+    const banner = (i, y) => box(nth(i), y, 'banner', { rect: { x: 50, y, w: 90, h: 38 } });
+    assert.deepEqual(kinds(snap(banner(1, 0), box(nth(2), 40, 'A'), box(nth(3), 80, 'B'), box(nth(4), 120, 'C'))), []);
+    assert.deepEqual(kinds(snap(box(nth(1), 0, 'A'), banner(2, 40), box(nth(3), 80, 'B'), box(nth(4), 120, 'C'))), []);
+    assert.deepEqual(kinds(snap(box(nth(1), 0, 'B'), box(nth(2), 40, 'C'))), []);
+  });
+
+  it('still reports a real regression among the shifted siblings, under their current ids', () => {
+    const after = snap(box(nth(1), 0, 'banner'), box(nth(2), 40, 'A'), box(nth(3), 61, 'B'), box(nth(4), 101, 'C', { rect: { x: 30, y: 101, w: 200, h: 20 } }));
+    assert.deepEqual(kinds(after), [
+      `ALIGNMENT_DRIFT ${nth(2)} ${nth(4)}`,
+      `ALIGNMENT_DRIFT ${nth(3)} ${nth(4)}`,
+      `GAP_COLLAPSE ${nth(2)} ${nth(3)}`,
+    ]);
+  });
+
+  it('keeps matching an element whose text changed, and rows that share a test id', () => {
+    assert.deepEqual(kinds(snap(box(nth(1), 0, 'A'), box(nth(2), 21, 'B (edited)'), box(nth(3), 61, 'C'))), [`GAP_COLLAPSE ${nth(1)} ${nth(2)}`]);
+    const row = '[data-testid="row"]';
+    const rows = (...texts) => snap(...texts.map((t, i) => box(i === 0 ? row : `${row}#${i + 1}`, i * 40, t, t === 'new' ? { rect: { x: 60, y: i * 40, w: 50, h: 36 } } : {})));
+    assert.deepEqual(diff(rows('A', 'B'), rows('new', 'A', 'B')).findings, []);
+  });
+});
+
 describe('diff() — all 7 regression rules + VC-11 coincidental alignment filter', () => {
   it('detects NEW OVERLAP, GAP_COLLAPSE, ALIGNMENT_DRIFT, CONTAINER_CLIP, GRID_ROW_CRUSH, PEER_ASYMMETRY, BREAKPOINT_OVERFLOW', () => {
     const before = makeSnap(

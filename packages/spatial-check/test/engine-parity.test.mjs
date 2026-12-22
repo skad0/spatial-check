@@ -60,6 +60,33 @@ function randomSnapshot({ int, pick, chance }) {
   return { viewportId: pick(['v', '']), viewportWidthPx: pick([390, 390, 1280]), viewportHeightPx: 120, url: '', nodes };
 }
 
+/** Give some nodes the positional ids the probe emits for elements without a test id. */
+function usePositionalIds(snapshot, { chance }) {
+  const next = structuredClone(snapshot);
+  const renamed = new Map();
+  const counts = {};
+  for (const n of next.nodes) {
+    const parent = renamed.get(n.parentId) ?? n.parentId;
+    const index = (counts[parent] = (counts[parent] || 0) + 1);
+    const id = n.isPositional ?? (n.isPositional = chance(0.6)) ? `${parent ? `${parent} > ` : ''}div:nth-of-type(${index})` : n.id;
+    renamed.set(n.id, id);
+    Object.assign(n, { id, parentId: parent });
+  }
+  return next;
+}
+
+/** Insert or remove siblings, which shifts every later positional id. */
+function restructure(snapshot, { int, chance }) {
+  const next = structuredClone(snapshot);
+  if (chance(0.5)) {
+    const at = int(next.nodes.length);
+    next.nodes.splice(at, 0, { ...next.nodes[at], id: 'added', textSnippet: 'added', isPositional: true });
+  }
+  if (chance(0.3)) next.nodes.splice(int(next.nodes.length), 1);
+  if (chance(0.3)) next.nodes[int(next.nodes.length)].textSnippet = 'edited';
+  return next;
+}
+
 function mutate(snapshot, { pick, chance }) {
   const next = structuredClone(snapshot);
   for (const n of next.nodes) {
@@ -86,10 +113,12 @@ test('JS and WASM engines return identical audit and diff reports on random layo
   ];
   let findings = 0;
   for (let i = 0; i < CASES; i++) {
-    const before = [randomSnapshot(random)];
-    const after = [mutate(before[0], random)];
+    const source = randomSnapshot(random);
+    for (const n of source.nodes) n.isPositional = random.chance(0.6);
+    const before = [usePositionalIds(source, random)];
+    const after = [usePositionalIds(mutate(restructure(source, random), random), random)];
     const rules = random.pick(ruleSets);
-    const ignore = random.pick([{}, { ignoreIds: ['n1'] }, { ignoreSelectors: ['n1'] }]);
+    const ignore = random.pick([{}, {}, { ignoreIds: ['n1'] }, { ignoreSelectors: ['n1'] }]);
     const auditOpts = {
       ...ignore,
       rules,

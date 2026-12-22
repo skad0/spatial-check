@@ -82,6 +82,8 @@ This document defines the exact, language-neutral data shapes and behavioral gua
 | `FORBIDDEN_TEXT` | Visible `textSnippet` matches a caller-supplied forbidden regex (e.g. raw IDs or `{{token}}` leaks) | Opt-in (`forbiddenText`) |
 
 ### B. Regression `diff(before, after, options?)`
+Elements are matched by identity: test ids and DOM ids first, then siblings by kind and text, so adding or removing a sibling does not shift the comparison. Findings use the ids of `after`.
+
 Compares matched viewports (`viewportId` or closest `viewportWidthPx`) with the **Intentional vs. Coincidental Alignment Filter** (same `parentId`, proximity `<= 96 px`, perpendicular overlap `>= 25%`, noise floor `3 px`):
 - `OVERLAP` — NEW sibling overlap not present in `before`
 - `GAP_COLLAPSE` — intentional gap (`>= 8 px` before) crushed below `minGapPx` (or by `>= 50%`)

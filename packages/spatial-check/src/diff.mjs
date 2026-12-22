@@ -13,6 +13,7 @@ import {
   roundPx,
   sortFindings,
 } from './audit.mjs';
+import { alignBefore } from './match.mjs';
 
 export const DEFAULT_DIFF_OPTIONS = Object.freeze({
   proximityMaxPx: 96,
@@ -114,8 +115,9 @@ export function diff(before, after, options = {}) {
   for (const afterSnap of afterList) {
     const vpId = afterSnap.viewportId || `vp-${afterSnap.viewportWidthPx}`;
     viewportsChecked.push(vpId);
-    const beforeSnap = matchBeforeSnapshot(afterSnap, beforeList);
-    if (!beforeSnap) continue;
+    const matchedSnap = matchBeforeSnapshot(afterSnap, beforeList);
+    if (!matchedSnap) continue;
+    const beforeSnap = alignBefore(matchedSnap, afterSnap);
 
     // 1. OVERLAP (NEW sibling leaf overlap in after)
     if (isRuleEnabled('OVERLAP', opts.rules)) {

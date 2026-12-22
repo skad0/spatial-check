@@ -14,6 +14,7 @@ use crate::detect::{
     Limits, container_clips, grid_row_crushes, horizontal_overflows, peer_asymmetries,
     popover_clips, sibling_overlaps,
 };
+use crate::matching::align_before;
 use crate::model::{
     DiffOptions, Finding, FindingKind, Rect, ReportMode, SpatialNode, SpatialReport,
     SpatialSnapshot, finding, round2, sort_findings, viewport_label,
@@ -32,7 +33,7 @@ pub fn diff(
     for after_snap in after {
         let vp = viewport_label(after_snap);
         if let Some(before_snap) = match_before_viewport(before, after_snap) {
-            diff_viewport(before_snap, after_snap, &vp, opts, &mut findings);
+            diff_viewport(&align_before(before_snap, after_snap), after_snap, &vp, opts, &mut findings);
         }
         viewports_checked.push(vp);
     }

@@ -10,6 +10,7 @@
 
 pub mod audit;
 mod detect;
+mod matching;
 pub mod diff;
 pub mod model;
 #[cfg(not(target_arch = "wasm32"))]
