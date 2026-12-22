@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- **`.ui` specs:** unknown roles, unquoted `see` text, unknown verbs in `entry:` and `setup`, and `fill` without a value are now errors. They used to be accepted and then never matched, so `not see alrt "Failed"` always passed.
+- **Stateflow results:** an action that cannot be performed is now a failed step (`ACTION_FAILED`, exit code 1) instead of an exception. Coverage counts only what every viewport reached, and run names end in `@<width>` when there are several viewports.
+- **Web driver:** a browser the driver launches starts every run without cookies or storage. Pass `isolate: false` for the old behaviour.
+- **Replay:** recordings keep each step's rules and failures, so replaying a failed run now fails.
+- **Rust crate and WASM:** findings use the same `message` text and `metrics` keys as the JS engine (for example `overflowRightPx` instead of `overflowPx`). `peer_band_tol_px` is gone; `AuditOptions`, `DiffOptions`, `SpatialNode` and `RecordedStepManifest` have new fields. WASM throws on regex features it cannot run.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

@@ -90,6 +90,9 @@ node scripts/agent-queue.mjs --decision D-003
 # 2. Claim an issue
 gh issue edit <N> --remove-label "agent:ready" --add-label "agent:in-progress"
 
+# 2b. A change users must react to: mark the commit `type(scope)!:` and say what to do in a
+#     `BREAKING CHANGE: ...` footer. The release script puts it at the top of the changelog.
+
 # 3. Complete an issue (after tests pass & git push)
 gh issue comment <N> --body "Verified: <commands + pass counts>. Commit: <sha>."
 gh issue edit <N> --remove-label "agent:in-progress"

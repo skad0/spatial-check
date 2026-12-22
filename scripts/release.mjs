@@ -9,7 +9,7 @@
 //   node scripts/release.mjs --extract-notes 0.2.0     # print CHANGELOG.md section for GitHub Release
 //   node scripts/release.mjs --check-pack              # dry-run npm pack & cargo package without bumping
 
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,73 +68,112 @@ function getLastTag() {
   }
 }
 
-function collectChangelogSections(sinceTag) {
-  const range = sinceTag ? `${sinceTag}..HEAD` : 'HEAD';
-  const raw = run('git', ['log', range, '--no-merges', '--pretty=format:%s (%h)']).trim();
-  const sections = {
-    Added: [],
-    Changed: [],
-    Deprecated: [],
-    Removed: [],
-    Fixed: [],
-    Security: [],
-  };
-  if (!raw) return sections;
+const BREAKING = 'Breaking changes';
+const SECTION_NAMES = [BREAKING, 'Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
+const SECTION_BY_TYPE = { feat: 'Added', fix: 'Fixed', security: 'Security', deprecate: 'Deprecated', remove: 'Removed' };
+/** Commits that change nothing for users of the packages. */
+const INTERNAL_TYPES = new Set(['ci', 'test', 'chore', 'style']);
 
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || /^chore\(release\):/i.test(trimmed)) continue;
-    const m = /^([a-z]+)(?:\(([^)]+)\))?(!)?:\s+(.+)$/i.exec(trimmed);
-    const type = m ? m[1].toLowerCase() : 'changed';
-    const scope = m && m[2] ? `**${m[2]}:** ` : '';
-    const desc = m ? m[4] : trimmed;
-    const item = `- ${scope}${desc}`;
+function emptySections() {
+  return Object.fromEntries(SECTION_NAMES.map((name) => [name, []]));
+}
 
-    if (type === 'feat') sections.Added.push(item);
-    else if (type === 'fix') sections.Fixed.push(item);
-    else if (type === 'security') sections.Security.push(item);
-    else if (type === 'deprecate') sections.Deprecated.push(item);
-    else if (type === 'remove') sections.Removed.push(item);
-    else sections.Changed.push(item);
+/**
+ * Sort commits (`{ subject, hash, body }`) into changelog sections.
+ *
+ * A breaking change is a `!` before the colon, a `BREAKING CHANGE:` footer, or both. The footer says
+ * what users must do, so it is listed next to the ordinary entry; without one the subject is moved.
+ */
+export function sectionsFromCommits(commits) {
+  const sections = emptySections();
+  for (const { subject, hash, body = '' } of commits) {
+    const m = /^([a-z]+)(?:\(([^)]+)\))?(!)?:\s+(.+)$/i.exec(subject);
+    const type = m ? m[1].toLowerCase() : '';
+    const scope = m?.[2] ? `**${m[2]}:** ` : '';
+    const entry = (text) => `- ${scope}${text} (${hash})`;
+    const text = m ? m[4] : subject;
+
+    // Each footer runs until a blank line or the next `Token: value` trailer.
+    const notes = [...body.matchAll(/^BREAKING[ -]CHANGE:\s*([\s\S]*?)(?=\n\s*\n|\n[A-Za-z][\w-]*(?: CHANGE)?:\s|\n(?:Closes|Refs) #|$(?![\s\S]))/gm)];
+    for (const [, note] of notes) sections[BREAKING].push(entry(note.replace(/\s+/g, ' ').trim()));
+    if (m?.[3] && notes.length === 0) sections[BREAKING].push(entry(text));
+    else if (!INTERNAL_TYPES.has(type)) sections[SECTION_BY_TYPE[type] || 'Changed'].push(entry(text));
   }
   return sections;
 }
 
-function renderChangelogEntry(version, dateStr, sections) {
+function collectCommits(sinceTag) {
+  const range = sinceTag ? `${sinceTag}..HEAD` : 'HEAD';
+  const raw = run('git', ['log', range, '--no-merges', '--pretty=format:%s%x1f%h%x1f%b%x1e']);
+  return raw
+    .split('\x1e')
+    .map((record) => record.trim().split('\x1f'))
+    .filter(([subject]) => subject)
+    .map(([subject, hash, body]) => ({ subject, hash, body }));
+}
+
+const UNRELEASED = '## [Unreleased]';
+
+/** Split CHANGELOG.md around the text written under `## [Unreleased]`. */
+function splitUnreleased(changelog) {
+  const start = changelog.indexOf(UNRELEASED);
+  if (start === -1) throw new Error(`CHANGELOG.md missing "${UNRELEASED}" heading`);
+  const bodyStart = start + UNRELEASED.length;
+  const next = changelog.slice(bodyStart).search(/^(?:## \[|\[Unreleased\]:)/m);
+  const bodyEnd = next === -1 ? changelog.length : bodyStart + next;
+  return { head: changelog.slice(0, bodyStart), notes: changelog.slice(bodyStart, bodyEnd).trim(), tail: changelog.slice(bodyEnd) };
+}
+
+/** Put hand-written `[Unreleased]` entries ahead of the generated ones, section by section. */
+export function mergeUnreleasedNotes(sections, notes) {
+  const merged = emptySections();
+  const [intro, ...blocks] = `\n${notes}`.split(/^### /m);
+  for (const block of blocks) {
+    const [heading, ...lines] = block.split('\n');
+    const name = SECTION_NAMES.find((n) => n.toLowerCase() === heading.trim().toLowerCase());
+    if (!name) throw new Error(`Unknown section "### ${heading.trim()}" under ${UNRELEASED} (use: ${SECTION_NAMES.join(', ')})`);
+    const text = lines.join('\n').trim();
+    if (text) merged[name].push(text);
+  }
+  for (const name of SECTION_NAMES) merged[name].push(...sections[name]);
+  return { intro: intro.trim(), sections: merged };
+}
+
+export function renderChangelogEntry(version, dateStr, { intro = '', sections }) {
   const lines = [`## [${version}] - ${dateStr}`, ''];
-  let count = 0;
-  for (const [heading, items] of Object.entries(sections)) {
-    if (items.length === 0) continue;
-    lines.push(`### ${heading}`);
-    for (const item of items) lines.push(item);
-    lines.push('');
-    count += items.length;
+  if (intro) lines.push(intro, '');
+  for (const name of SECTION_NAMES) {
+    if (sections[name].length > 0) lines.push(`### ${name}`, ...sections[name], '');
   }
-  if (count === 0) {
-    lines.push('### Changed', '- Maintenance release.', '');
-  }
+  if (lines.length === 2) lines.push('### Changed', '- Maintenance release.', '');
   return lines.join('\n');
 }
 
-function updateChangelogContent(existing, nextVersion, prevTag, entryText) {
-  const marker = '## [Unreleased]';
-  const idx = existing.indexOf(marker);
-  if (idx === -1) throw new Error('CHANGELOG.md missing "## [Unreleased]" heading');
-
-  const afterMarker = idx + marker.length;
-  let updated = existing.slice(0, afterMarker) + '\n\n' + entryText.trimEnd() + '\n' + existing.slice(afterMarker).replace(/^\n*/, '\n');
-
+/** Insert the release under an emptied `[Unreleased]` heading and update the compare links. */
+export function updateChangelogContent(existing, nextVersion, prevTag, entryText) {
+  const { head, tail } = splitUnreleased(existing);
+  const updated = `${head}\n\n${entryText.trimEnd()}\n\n${tail.trimStart()}`;
   const unreleasedLink = `[Unreleased]: ${REPO_URL}/compare/v${nextVersion}...HEAD`;
   const versionLink = prevTag
     ? `[${nextVersion}]: ${REPO_URL}/compare/${prevTag}...v${nextVersion}`
     : `[${nextVersion}]: ${REPO_URL}/releases/tag/v${nextVersion}`;
-
   if (/^\[Unreleased\]:.*$/m.test(updated)) {
-    updated = updated.replace(/^\[Unreleased\]:.*$/m, `${unreleasedLink}\n${versionLink}`);
-  } else {
-    updated = updated.trimEnd() + `\n\n${unreleasedLink}\n${versionLink}\n`;
+    return updated.replace(/^\[Unreleased\]:.*$/m, `${unreleasedLink}\n${versionLink}`);
   }
-  return updated;
+  return `${updated.trimEnd()}\n\n${unreleasedLink}\n${versionLink}\n`;
+}
+
+/** Breaking changes need at least a minor bump while the version is 0.x, and a major one after. */
+export function assertBumpAllowsBreaking(current, next, sections) {
+  if (sections[BREAKING].length === 0) return;
+  const [major, minor] = current.split('.');
+  const [nextMajor, nextMinor] = next.split('.');
+  const isEnough = nextMajor !== major || (major === '0' && nextMinor !== minor);
+  if (!isEnough) {
+    throw new Error(
+      `v${next} would hide ${sections[BREAKING].length} breaking change(s). Release a ${major === '0' ? 'minor' : 'major'} version instead.`,
+    );
+  }
 }
 
 export function extractReleaseNotes(version) {
@@ -358,11 +397,12 @@ function main() {
   }
 
   console.log('\n[2/5] Generating Keep a Changelog 1.1.0 entry...');
-  const sections = collectChangelogSections(prevTag);
-  const entry = renderChangelogEntry(nextVersion, today, sections);
+  const existingChangelog = fs.readFileSync(CHANGELOG_PATH, 'utf8');
+  const release = mergeUnreleasedNotes(sectionsFromCommits(collectCommits(prevTag)), splitUnreleased(existingChangelog).notes);
+  assertBumpAllowsBreaking(currentVersion, nextVersion, release.sections);
+  const entry = renderChangelogEntry(nextVersion, today, release);
   console.log('\n--- CHANGELOG PREVIEW ---\n' + entry + '-------------------------');
 
-  const existingChangelog = fs.readFileSync(CHANGELOG_PATH, 'utf8');
   const updatedChangelog = updateChangelogContent(existingChangelog, nextVersion, prevTag, entry);
 
   console.log('\n[3/5] Bumping versions across root, 6 npm packages & Cargo.toml...');
@@ -400,5 +440,10 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  main();
+  try {
+    main();
+  } catch (err) {
+    console.error(`release error: ${err.message}`);
+    process.exitCode = 1;
+  }
 }
