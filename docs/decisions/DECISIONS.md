@@ -12,3 +12,4 @@ Choices that shape the code, with the reason for each. To change one, follow the
 | **D-006** | active | Verbs describe intent (`click\|tap`), one line can hold several triggers, and hooks cover the rest | One spec works across platforms |
 | **D-007** | active | One repository with separate packages for the engine, Stateflow and each driver | Each is useful alone |
 | **D-008** | amended | The JavaScript engine is the reference. Rust must return identical reports, checked on random layouts | They used to be compared on a few fixtures and disagreed on 88% of random audits (#25) |
+| **D-009** | active | Every rule has a default severity, which `rules` can override. Certain defects are errors; rules that can only suspect one are warnings | A useful but uncertain check should inform without failing builds, and teams disagree on which rules those are (#41) |

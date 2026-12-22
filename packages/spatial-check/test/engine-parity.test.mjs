@@ -112,6 +112,7 @@ test('JS and WASM engines return identical audit and diff reports on random layo
     [],
     ['HORIZONTAL_OVERFLOW', 'OVERLAP', 'PEER_ASYMMETRY', 'GAP_COLLAPSE'],
     { CONTAINER_CLIP: false, POPOVER_CLIP: true, ALIGNMENT_DRIFT: 0 },
+    { HORIZONTAL_OVERFLOW: 'warning', UNINTENDED_OVERLAP: 'warning', OVERLAP: 'warning', PEER_ASYMMETRY: 'error' },
   ];
   let findings = 0;
   for (let i = 0; i < CASES; i++) {
@@ -135,6 +136,14 @@ test('JS and WASM engines return identical audit and diff reports on random layo
     findings += jsAudit.findings.length + jsDiff.findings.length;
   }
   assert.ok(findings > CASES, `random layouts should exercise the detectors, got ${findings} findings`);
+});
+
+test('WASM rejects an unknown severity like JS does', async () => {
+  const wasm = await loadWasmEngine({ fallbackToJs: false });
+  for (const engine of [{ audit, diff }, wasm]) {
+    assert.throws(() => engine.audit([], { rules: { PEER_ASYMMETRY: 'warn' } }), /rules\.PEER_ASYMMETRY: unknown severity "warn"/);
+    assert.throws(() => engine.diff([], [], { rules: { OVERLAP: 'off' } }), /unknown severity "off"/);
+  }
 });
 
 test('WASM refuses regex features it cannot run instead of matching nothing', async () => {

@@ -66,6 +66,26 @@ export function isRuleEnabled(kind, rulesOption) {
   return true;
 }
 
+/** Rules that report a likely problem rather than a certain one. All others are errors by default. */
+const WARNING_BY_DEFAULT = new Set([]);
+
+/** Severity of a rule's findings: the caller's choice in `rules`, or else the rule's default. */
+export function severityOf(kind, rulesOption) {
+  const chosen = rulesOption && !Array.isArray(rulesOption) ? rulesOption[kind] : null;
+  if (chosen === 'error' || chosen === 'warning') return chosen;
+  return WARNING_BY_DEFAULT.has(kind) ? 'warning' : 'error';
+}
+
+/** A misspelled severity would otherwise just turn the rule on, and fail builds it should not. */
+export function validateRules(rulesOption) {
+  if (!rulesOption || typeof rulesOption !== 'object' || Array.isArray(rulesOption)) return;
+  for (const [kind, value] of Object.entries(rulesOption)) {
+    if (typeof value === 'string' && value !== 'error' && value !== 'warning') {
+      throw new TypeError(`rules.${kind}: unknown severity "${value}" (expected true, false, "error" or "warning")`);
+    }
+  }
+}
+
 export function isNodeIgnored(node, ignoreSet, ignoreSelectors) {
   if (node.ignored) return true;
   if (ignoreSet && ignoreSet.has(node.id)) return true;
@@ -79,6 +99,7 @@ export function isNodeIgnored(node, ignoreSet, ignoreSelectors) {
 
 export function normalizeAuditOptions(options = {}) {
   const opts = { ...DEFAULT_AUDIT_OPTIONS, ...options };
+  validateRules(opts.rules);
   const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
   const ignoreSelectors = Array.isArray(opts.ignoreSelectors) ? opts.ignoreSelectors.filter(Boolean) : [];
   return { ...opts, ignoreSet, ignoreSelectors };
@@ -556,7 +577,7 @@ export function audit(snapshots, options = {}) {
           : `left edge (${h.nodeLeftPx}px) extends past viewport by ${h.overflowLeftPx}px`;
         findings.push({
           kind: 'HORIZONTAL_OVERFLOW',
-          severity: 'error',
+          severity: severityOf('HORIZONTAL_OVERFLOW', opts.rules),
           viewportId: vpId,
           nodeId: h.node.id,
           message: `${h.node.id} overflows horizontally: ${dir}`,
@@ -576,7 +597,7 @@ export function audit(snapshots, options = {}) {
       for (const h of detectSiblingOverlaps(snapshot, checkOpts)) {
         findings.push({
           kind: 'UNINTENDED_OVERLAP',
-          severity: 'error',
+          severity: severityOf('UNINTENDED_OVERLAP', opts.rules),
           viewportId: vpId,
           nodeId: h.a.id,
           secondaryNodeId: h.b.id,
@@ -591,7 +612,7 @@ export function audit(snapshots, options = {}) {
       for (const h of detectContentSpills(snapshot, checkOpts)) {
         findings.push({
           kind: 'UNINTENDED_OVERLAP',
-          severity: 'error',
+          severity: severityOf('UNINTENDED_OVERLAP', opts.rules),
           viewportId: vpId,
           nodeId: h.a.id,
           secondaryNodeId: h.b.id,
@@ -614,7 +635,7 @@ export function audit(snapshots, options = {}) {
         const maxClip = Math.max(h.clipTopPx, h.clipRightPx, h.clipBottomPx, h.clipLeftPx);
         findings.push({
           kind: 'POPOVER_CLIP',
-          severity: 'error',
+          severity: severityOf('POPOVER_CLIP', opts.rules),
           viewportId: vpId,
           nodeId: h.node.id,
           ...(h.ancestor ? { secondaryNodeId: h.ancestor.id } : {}),
@@ -641,7 +662,7 @@ export function audit(snapshots, options = {}) {
           : `Container ${h.node.id} clips overflow content (x:${h.clipXPx}px, y:${h.clipYPx}px)`;
         findings.push({
           kind: 'CONTAINER_CLIP',
-          severity: 'error',
+          severity: severityOf('CONTAINER_CLIP', opts.rules),
           viewportId: vpId,
           nodeId: h.node.id,
           ...(h.child ? { secondaryNodeId: h.child.id } : {}),
@@ -660,7 +681,7 @@ export function audit(snapshots, options = {}) {
       for (const h of detectGridRowCrushes(snapshot, checkOpts)) {
         findings.push({
           kind: 'GRID_ROW_CRUSH',
-          severity: 'error',
+          severity: severityOf('GRID_ROW_CRUSH', opts.rules),
           viewportId: vpId,
           nodeId: h.node.id,
           message: `${h.node.id} exceeds fixed ${h.trackPx}px grid row track by ${h.excessPx}px`,
@@ -679,7 +700,7 @@ export function audit(snapshots, options = {}) {
       for (const h of detectPeerAsymmetries(snapshot, checkOpts)) {
         findings.push({
           kind: 'PEER_ASYMMETRY',
-          severity: 'error',
+          severity: severityOf('PEER_ASYMMETRY', opts.rules),
           viewportId: vpId,
           nodeId: h.maxItem.id,
           secondaryNodeId: h.minItem.id,
@@ -702,7 +723,7 @@ export function audit(snapshots, options = {}) {
         if (n.rect.w < minTargetPx || n.rect.h < minTargetPx) {
           findings.push({
             kind: 'TARGET_TOO_SMALL',
-            severity: 'error',
+            severity: severityOf('TARGET_TOO_SMALL', opts.rules),
             viewportId: vpId,
             nodeId: n.id,
             message: `Interactive target ${n.id} is ${roundPx(n.rect.w)}x${roundPx(n.rect.h)}px (min ${minTargetPx}px)`,
@@ -726,7 +747,7 @@ export function audit(snapshots, options = {}) {
           if (match) {
             findings.push({
               kind: 'FORBIDDEN_TEXT',
-              severity: 'error',
+              severity: severityOf('FORBIDDEN_TEXT', opts.rules),
               viewportId: vpId,
               nodeId: n.id,
               message: `${n.id} contains forbidden text "${match[0]}"`,

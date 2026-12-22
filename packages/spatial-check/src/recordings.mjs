@@ -99,7 +99,9 @@ function findingSignature(f) {
   return `${f.viewportId || ''}|${f.kind}|${f.severity || 'error'}|${f.nodeId || ''}|${f.secondaryNodeId || ''}`;
 }
 
-function compareExpectedFindings(expected, actual) {
+function compareExpectedFindings(expected, found) {
+  // Rust writes an empty list when nothing is expected. That means no errors; warnings may appear.
+  const actual = expected.length > 0 ? found : found.filter((f) => f.severity !== 'warning');
   const expCounts = new Map();
   for (const f of expected) {
     const sig = findingSignature(f);

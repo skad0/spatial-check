@@ -43,7 +43,7 @@ pub fn diff(
     let duration_ms = round2(start.elapsed().as_secs_f64() * 1000.0);
     #[cfg(target_arch = "wasm32")]
     let duration_ms = 0.0;
-    SpatialReport::new(ReportMode::Diff, duration_ms, viewports_checked, findings)
+    SpatialReport::new(ReportMode::Diff, duration_ms, viewports_checked, findings, opts.rules.as_ref())
 }
 
 fn match_before_viewport<'a>(

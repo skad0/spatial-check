@@ -111,7 +111,7 @@ recording/
 |---|---|
 | `rules` | Audit options for this step. Replaces the top-level `rules` |
 | `diffFromPrev`, `diffRules` | Compare with the previous step, checking only these kinds |
-| `expectedFindings` | The step passes if the audit finds exactly these |
+| `expectedFindings` | The step passes if the audit finds exactly these. If the list is empty, warnings are allowed |
 | `failures` | Failures seen live that geometry cannot reproduce. A step that has any fails on replay |
 
 Replay checks each blob against its hash and refuses symlinks and paths outside the directory. Files are written to a temporary name and renamed, so an interrupted recording leaves no partial blobs.

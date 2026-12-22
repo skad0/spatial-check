@@ -71,9 +71,12 @@ export type DiffFindingKind =
 
 export type FindingKind = AuditFindingKind | DiffFindingKind;
 
+export type Severity = 'error' | 'warning';
+export type RuleSetting = boolean | Severity;
+
 export interface Finding {
   kind: FindingKind;
-  severity: 'error' | 'warning';
+  severity: Severity;
   viewportId: string;
   nodeId: string;
   secondaryNodeId?: string;
@@ -97,7 +100,8 @@ export interface AuditOptions {
   peerAsymmetryPx?: number;
   minTargetPx?: number | boolean | null;
   forbiddenText?: Array<RegExp | string | { pattern: string; flags?: string }> | RegExp | string | null;
-  rules?: FindingKind[] | Partial<Record<FindingKind, boolean>> | null;
+  /** Kinds to check, or per kind: on, off, or on with this severity. */
+  rules?: FindingKind[] | Partial<Record<FindingKind, RuleSetting>> | null;
   ignoreIds?: string[] | null;
 }
 
@@ -114,7 +118,7 @@ export interface DiffOptions {
   tolerancePx?: number;
   clipTolPx?: number;
   peerAsymmetryPx?: number;
-  rules?: DiffFindingKind[] | Partial<Record<DiffFindingKind, boolean>> | null;
+  rules?: DiffFindingKind[] | Partial<Record<DiffFindingKind, RuleSetting>> | null;
   ignoreIds?: string[] | null;
 }
 

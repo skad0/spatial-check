@@ -13,7 +13,9 @@ import {
   isNodeIgnored,
   isRuleEnabled,
   roundPx,
+  severityOf,
   sortFindings,
+  validateRules,
 } from './audit.mjs';
 import { alignBefore } from './match.mjs';
 
@@ -89,6 +91,7 @@ export function normalizeDiffOptions(options = {}) {
   if (mapped.minGapBeforePx !== undefined && mapped.gapMinBeforePx === undefined) mapped.gapMinBeforePx = mapped.minGapBeforePx;
   if (mapped.overflowTolPx !== undefined && mapped.tolerancePx === undefined) mapped.tolerancePx = mapped.overflowTolPx;
   const opts = { ...DEFAULT_DIFF_OPTIONS, ...mapped };
+  validateRules(opts.rules);
   const ignoreSet = opts.ignoreIds ? new Set(opts.ignoreIds) : null;
   const ignoreSelectors = Array.isArray(opts.ignoreSelectors) ? opts.ignoreSelectors.filter(Boolean) : [];
   return { ...opts, ignoreSet, ignoreSelectors };
@@ -120,7 +123,7 @@ export function diff(before, after, options = {}) {
         if (!beforeOverlaps.has(pairKey(h.a.id, h.b.id))) {
           findings.push({
             kind: 'OVERLAP',
-            severity: 'error',
+            severity: severityOf('OVERLAP', opts.rules),
             viewportId: vpId,
             nodeId: h.a.id,
             secondaryNodeId: h.b.id,
@@ -141,7 +144,7 @@ export function diff(before, after, options = {}) {
         if (known.has(pairKey(h.a.id, h.b.id))) continue;
         findings.push({
           kind: 'OVERLAP',
-          severity: 'error',
+          severity: severityOf('OVERLAP', opts.rules),
           viewportId: vpId,
           nodeId: h.a.id,
           secondaryNodeId: h.b.id,
@@ -220,7 +223,7 @@ export function diff(before, after, options = {}) {
                 if (collapsed) {
                   findings.push({
                     kind: 'GAP_COLLAPSE',
-                    severity: 'error',
+                    severity: severityOf('GAP_COLLAPSE', opts.rules),
                     viewportId: vpId,
                     nodeId: itemA.id,
                     secondaryNodeId: itemB.id,
@@ -250,7 +253,7 @@ export function diff(before, after, options = {}) {
                 if (collapsed) {
                   findings.push({
                     kind: 'GAP_COLLAPSE',
-                    severity: 'error',
+                    severity: severityOf('GAP_COLLAPSE', opts.rules),
                     viewportId: vpId,
                     nodeId: itemA.id,
                     secondaryNodeId: itemB.id,
@@ -318,7 +321,7 @@ export function diff(before, after, options = {}) {
                 if (worstDrift) {
                   findings.push({
                     kind: 'ALIGNMENT_DRIFT',
-                    severity: 'error',
+                    severity: severityOf('ALIGNMENT_DRIFT', opts.rules),
                     viewportId: vpId,
                     nodeId: itemA.id,
                     secondaryNodeId: itemB.id,
@@ -359,7 +362,7 @@ export function diff(before, after, options = {}) {
         if (worsened) {
           findings.push({
             kind: 'CONTAINER_CLIP',
-            severity: 'error',
+            severity: severityOf('CONTAINER_CLIP', opts.rules),
             viewportId: vpId,
             nodeId: h.node.id,
             ...(h.child ? { secondaryNodeId: h.child.id } : {}),
@@ -386,7 +389,7 @@ export function diff(before, after, options = {}) {
         if (!prev || h.excessPx - prev.excessPx >= opts.noiseFloorPx) {
           findings.push({
             kind: 'GRID_ROW_CRUSH',
-            severity: 'error',
+            severity: severityOf('GRID_ROW_CRUSH', opts.rules),
             viewportId: vpId,
             nodeId: h.node.id,
             message: `${prev ? 'Worsened' : 'New'} grid row crush: ${h.node.id} exceeds ${h.trackPx}px track by ${h.excessPx}px`,
@@ -416,7 +419,7 @@ export function diff(before, after, options = {}) {
         if (!prev || h.deltaPx - prev.deltaPx >= opts.noiseFloorPx) {
           findings.push({
             kind: 'PEER_ASYMMETRY',
-            severity: 'error',
+            severity: severityOf('PEER_ASYMMETRY', opts.rules),
             viewportId: vpId,
             nodeId: h.maxItem.id,
             secondaryNodeId: h.minItem.id,
@@ -447,7 +450,7 @@ export function diff(before, after, options = {}) {
         if (prevMax === undefined || afterMax - prevMax >= opts.noiseFloorPx) {
           findings.push({
             kind: 'BREAKPOINT_OVERFLOW',
-            severity: 'error',
+            severity: severityOf('BREAKPOINT_OVERFLOW', opts.rules),
             viewportId: vpId,
             nodeId: h.node.id,
             message: `${prevMax !== undefined ? 'Worsened' : 'New'} horizontal overflow on ${h.node.id} at ${vpId} (right ${h.overflowRightPx}px, left ${h.overflowLeftPx}px)`,

@@ -380,6 +380,9 @@ export async function runStateflow(irOrSource, driver, options = {}) {
   };
 }
 
+const isWarning = (finding) => finding.severity === 'warning';
+const warningPrefix = (finding) => (isWarning(finding) ? 'warning ' : '');
+
 export function formatStateflowReport(result) {
   const status = result.ok ? 'PASS' : 'FAIL';
   const lines = [
@@ -399,11 +402,11 @@ export function formatStateflowReport(result) {
         lines.push(`    - [${sf.kind === 'ACTION_FAILED' ? 'ACTION' : 'SEMANTIC'}] ${sf.message}`);
       }
       for (const gf of st.audit.findings) {
-        lines.push(`    - [${gf.kind}@${gf.viewportId}] ${gf.message}`);
+        lines.push(`    - [${warningPrefix(gf)}${gf.kind}@${gf.viewportId}] ${gf.message}`);
       }
       if (st.diff) {
         for (const df of st.diff.findings) {
-          lines.push(`    - [DIFF:${df.kind}@${df.viewportId}] ${df.message}`);
+          lines.push(`    - [${warningPrefix(df)}DIFF:${df.kind}@${df.viewportId}] ${df.message}`);
         }
       }
       if (st.screenshotPath) {
@@ -438,16 +441,17 @@ export function formatStateflowCompact(result, maxFailures = 8) {
         addFailure({ state: st.state, via: st.via, k: sf.kind, ...(run.viewport ? { vp: run.viewport } : {}), msg: sf.message });
       }
       for (const gf of st.audit.findings) {
-        addFailure({ state: st.state, via: st.via, k: gf.kind, vp: gf.viewportId, id: gf.nodeId, m: gf.metrics });
+        addFailure({ state: st.state, via: st.via, k: gf.kind, ...(isWarning(gf) ? { sev: 'warning' } : {}), vp: gf.viewportId, id: gf.nodeId, m: gf.metrics });
       }
       if (st.diff) {
         for (const df of st.diff.findings) {
-          addFailure({ state: st.state, via: st.via, k: `DIFF:${df.kind}`, vp: df.viewportId, id: df.nodeId, m: df.metrics });
+          addFailure({ state: st.state, via: st.via, k: `DIFF:${df.kind}`, ...(isWarning(df) ? { sev: 'warning' } : {}), vp: df.viewportId, id: df.nodeId, m: df.metrics });
         }
       }
     }
   }
-  const uniqueFailures = [...dedup.values()];
+  // Errors first, so that warnings never push one out of the shortened list.
+  const uniqueFailures = [...dedup.values()].sort((a, b) => Number('sev' in a) - Number('sev' in b));
   const clipped = uniqueFailures.slice(0, maxFailures);
   return JSON.stringify({
     ok: result.ok,

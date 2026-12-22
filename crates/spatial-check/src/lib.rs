@@ -21,7 +21,7 @@ pub mod wasm;
 pub use audit::{audit, validate_forbidden_text};
 pub use diff::diff;
 pub use model::{
-    AuditOptions, DiffOptions, Finding, FindingKind, Rect, ReportMode, RuleFilter, Severity,
+    AuditOptions, DiffOptions, Finding, FindingKind, Rect, ReportMode, RuleFilter, RuleSetting, Severity,
     SpatialNode, SpatialReport, SpatialSnapshot,
 };
 #[cfg(not(target_arch = "wasm32"))]

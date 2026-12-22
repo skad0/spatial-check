@@ -295,7 +295,8 @@ pub fn replay_recording(dir: &Path) -> Result<ReplayRecordingResult, RecordingEr
             }
             _ => Vec::new(),
         };
-        let passed = mismatches.is_empty() && diff_findings.is_empty() && step.failures.is_empty();
+        let diff_ok = !diff_findings.iter().any(|f| f.severity == Severity::Error);
+        let passed = mismatches.is_empty() && diff_ok && step.failures.is_empty();
         previous = Some(snapshots);
 
         step_results.push(StepReplayResult {
@@ -381,7 +382,8 @@ fn diff_expected_findings(expected: &[Finding], actual: &[Finding]) -> Vec<Strin
     }
 
     let mut act_counts: BTreeMap<FindingSignature, usize> = BTreeMap::new();
-    for f in actual {
+    // An empty list means no errors are expected; warnings may appear.
+    for f in actual.iter().filter(|f| !expected.is_empty() || f.severity == Severity::Error) {
         *act_counts
             .entry(FindingSignature::from_finding(f))
             .or_insert(0) += 1;

@@ -5,7 +5,7 @@
 | Exit code | Meaning |
 |---|---|
 | `0` | No problems |
-| `1` | Findings, failed assertions or failed actions |
+| `1` | Findings that are errors, failed assertions or failed actions |
 | `2` | The command could not run: unknown flag, bad value, unreadable file, invalid spec |
 
 Misspelled flags and rule names are errors, so a typo cannot turn a check off.

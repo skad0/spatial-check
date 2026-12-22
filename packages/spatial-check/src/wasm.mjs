@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { audit as jsAudit, roundPx } from './audit.mjs';
+import { audit as jsAudit, roundPx, validateRules } from './audit.mjs';
 import { diff as jsDiff, normalizeDiffOptions } from './diff.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -66,10 +66,11 @@ function serializeOptions(options, patternSources) {
   }
   if (clean.minTargetPx === true) clean.minTargetPx = 24;
   if (clean.minTargetPx === false) delete clean.minTargetPx;
+  validateRules(clean.rules);
   if (clean.rules && !Array.isArray(clean.rules)) {
     clean.rules =
       typeof clean.rules === 'object'
-        ? Object.fromEntries(Object.entries(clean.rules).map(([kind, on]) => [kind, Boolean(on)]))
+        ? Object.fromEntries(Object.entries(clean.rules).map(([kind, on]) => [kind, typeof on === 'string' && on ? on : Boolean(on)]))
         : {};
   }
   return clean;

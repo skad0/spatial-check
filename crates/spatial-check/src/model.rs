@@ -300,6 +300,11 @@ impl FindingKind {
             Self::ForbiddenText => "FORBIDDEN_TEXT",
         }
     }
+
+    /// Severity unless [`RuleFilter`] sets another.
+    pub const fn default_severity(self) -> Severity {
+        Severity::Error
+    }
 }
 
 /// Severity of a spatial finding.
@@ -365,19 +370,37 @@ fn default_peer_asymmetry_px() -> f64 {
     8.0
 }
 
-/// Rule selection: an allow-list, or per-rule switches where unlisted rules stay on.
+/// One rule's switch: on, off, or on with a severity other than its default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RuleSetting {
+    Enabled(bool),
+    Severity(Severity),
+}
+
+/// Rule selection: an allow-list, or per-rule settings where unlisted rules stay on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RuleFilter {
     Only(Vec<String>),
-    Toggle(BTreeMap<String, bool>),
+    Toggle(BTreeMap<String, RuleSetting>),
 }
 
 impl RuleFilter {
     fn allows(&self, kind: FindingKind) -> bool {
         match self {
             Self::Only(kinds) => kinds.iter().any(|k| k == kind.as_str()),
-            Self::Toggle(switches) => switches.get(kind.as_str()).copied().unwrap_or(true),
+            Self::Toggle(settings) => settings.get(kind.as_str()) != Some(&RuleSetting::Enabled(false)),
+        }
+    }
+
+    fn severity(&self, kind: FindingKind) -> Option<Severity> {
+        match self {
+            Self::Toggle(settings) => match settings.get(kind.as_str()) {
+                Some(RuleSetting::Severity(severity)) => Some(*severity),
+                _ => None,
+            },
+            Self::Only(_) => None,
         }
     }
 }
@@ -423,8 +446,12 @@ impl SpatialReport {
         mode: ReportMode,
         duration_ms: f64,
         viewports_checked: Vec<String>,
-        findings: Vec<Finding>,
+        mut findings: Vec<Finding>,
+        rules: Option<&RuleFilter>,
     ) -> Self {
+        for f in &mut findings {
+            f.severity = rules.and_then(|r| r.severity(f.kind)).unwrap_or(f.kind.default_severity());
+        }
         let ok = !findings.iter().any(|f| f.severity == Severity::Error);
         Self { ok, mode, duration_ms, viewports_checked, findings }
     }
@@ -600,7 +627,7 @@ pub(crate) fn round2(value: f64) -> f64 {
     if rounded == 0.0 { 0.0 } else { rounded }
 }
 
-/// Build an error-severity finding; `metrics` must be a JSON object.
+/// Build a finding with its default severity; `metrics` must be a JSON object.
 pub(crate) fn finding(
     kind: FindingKind,
     viewport_id: &str,
@@ -614,7 +641,7 @@ pub(crate) fn finding(
     };
     Finding {
         kind,
-        severity: Severity::Error,
+        severity: kind.default_severity(),
         viewport_id: viewport_id.to_string(),
         node_id: node_id.to_string(),
         secondary_node_id: secondary_node_id.map(str::to_string),

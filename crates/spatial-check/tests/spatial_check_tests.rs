@@ -770,6 +770,27 @@ fn diff_detects_horizontal_gap_collapse_horizontal_overlap_and_grid_col_drift() 
 }
 
 #[test]
+fn warnings_are_reported_without_failing_an_audit_or_a_replay() {
+    let wide = snap("m", 390.0, 800.0, vec![leaf("wide", Some("root"), Rect::new(0.0, 0.0, 900.0, 40.0))]);
+    let options = |setting: &str| {
+        serde_json::from_str::<AuditOptions>(&format!(r#"{{"rules":{{"HORIZONTAL_OVERFLOW":"{setting}"}}}}"#))
+    };
+    let warn = options("warning").unwrap();
+    let report = audit(std::slice::from_ref(&wide), &warn);
+    assert!(report.ok);
+    assert_eq!(report.findings[0].severity, Severity::Warn);
+    assert!(!audit(std::slice::from_ref(&wide), &options("error").unwrap()).ok);
+    assert!(options("loud").is_err());
+
+    let dir = TempDir::new().expect("tempdir");
+    let step = RecordedStep { name: "s".to_string(), snapshots: vec![wide], expected_findings: vec![] };
+    let journey =
+        RecordedJourney { id: "j".to_string(), description: None, audit_options: warn, steps: vec![step] };
+    save_recording(dir.path(), &journey).unwrap();
+    assert!(replay_recording(dir.path()).unwrap().passed);
+}
+
+#[test]
 fn rule_filters_and_pattern_validation() {
     let wide = leaf("wide", Some("root"), Rect::new(0.0, 0.0, 900.0, 40.0));
     let snapshots = [snap("m", 390.0, 800.0, vec![wide])];

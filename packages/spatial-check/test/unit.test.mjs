@@ -285,6 +285,47 @@ describe('audit() — all 8 single-state rules', () => {
   });
 });
 
+describe('rule severity', () => {
+  const wide = makeSnap([makeNode({ id: 'wide', rect: { x: 0, y: 0, w: 900, h: 40 } })]);
+  const fits = makeSnap([makeNode({ id: 'wide', rect: { x: 0, y: 0, w: 300, h: 40 } })]);
+
+  it('reports a warning without failing, in audit() and diff()', () => {
+    const audited = audit([wide], { rules: { HORIZONTAL_OVERFLOW: 'warning' } });
+    assert.deepEqual([audited.ok, audited.findings.map((f) => f.severity)], [true, ['warning']]);
+    const compared = diff([fits], [wide], { rules: { BREAKPOINT_OVERFLOW: 'warning' } });
+    assert.deepEqual([compared.ok, compared.findings.map((f) => f.severity)], [true, ['warning']]);
+  });
+
+  it('keeps the meaning of true, false, "error" and the array form', () => {
+    for (const rules of [undefined, { HORIZONTAL_OVERFLOW: true }, { HORIZONTAL_OVERFLOW: 'error' }, ['HORIZONTAL_OVERFLOW'], { PEER_ASYMMETRY: 'warning' }]) {
+      const report = audit([wide], { rules });
+      assert.deepEqual([report.ok, report.findings.map((f) => f.severity)], [false, ['error']], JSON.stringify(rules));
+    }
+    assert.equal(audit([wide], { rules: { HORIZONTAL_OVERFLOW: false } }).findings.length, 0);
+  });
+
+  it('is applied when a recording is replayed', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spatial-severity-'));
+    try {
+      const rules = { rules: { HORIZONTAL_OVERFLOW: 'warning', BREAKPOINT_OVERFLOW: 'warning' } }; // audit options
+      saveRecording(dir, { rules, steps: [{ name: 'a', snapshots: [fits] }, { name: 'b', snapshots: [wide], diffFromPrev: true }] });
+      const result = replayRecording(dir);
+      assert.deepEqual([result.ok, result.totalFindings], [true, 2]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is visible in terminal and compact output, errors first', () => {
+    const nodes = [makeNode({ id: 'wide', rect: { x: 0, y: 0, w: 900, h: 40 } }), makeNode({ id: 'tiny', rect: { x: 0, y: 90, w: 9, h: 9 }, isInteractive: true })];
+    const report = audit([makeSnap(nodes)], { minTargetPx: 24, rules: { HORIZONTAL_OVERFLOW: 'warning' } });
+    assert.match(formatReport(report), /FAIL — 2 finding\(s\), 1 of them a warning[\s\S]*\nwarning +mobile-390 +HORIZONTAL_OVERFLOW/);
+    const { findings } = JSON.parse(formatCompactForAgent(report, 1));
+    assert.deepEqual(findings.map((f) => [f.k, f.sev]), [['TARGET_TOO_SMALL', undefined]]);
+    assert.equal(JSON.parse(formatCompactForAgent(report)).findings[1].sev, 'warning');
+  });
+});
+
 describe('diff() matches elements by identity, not position', () => {
   const box = (id, y, text, extra = {}) => ({
     id, parentId: '#app', tag: 'div', display: 'block', textSnippet: text, isLeaf: true,

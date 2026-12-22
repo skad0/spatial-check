@@ -1,6 +1,6 @@
 # Rules
 
-`audit()` looks at one state of the page. `diff()` compares two states and reports only what got worse. Every finding is an error and makes the command exit with `1`.
+`audit()` looks at one state of the page. `diff()` compares two states and reports only what got worse. A finding is an error, which makes the command exit with `1`, unless you [make it a warning](#severity).
 
 Sizes are CSS pixels. Thresholds are options with the names shown; the defaults suit most sites.
 
@@ -60,6 +60,16 @@ Alignment is compared only between siblings within `alignMaxDistPx` (64), or tha
 
 Elements are matched by `data-testid` or `id` first, then by kind and text. Adding or removing a list item does not shift the comparison.
 
+## Severity
+
+Errors make a report fail. Warnings are listed in every report but do not. Choose per rule in code:
+
+```js
+audit(snapshots, { rules: { PEER_ASYMMETRY: 'warning' } });
+```
+
+`true` turns a rule on with its default severity, and so does listing it in an array. The option works the same in `diff()`, `auditPage()`, `toPassSpatialAudit()` and recordings.
+
 ## Silencing a finding
 
 From narrowest to broadest:
@@ -74,6 +84,6 @@ From narrowest to broadest:
    ```
 
    In a `.ui` spec, list the rules you want: `layout: no-overflow, no-overlap`.
-4. On the command line, `--fail-on HORIZONTAL_OVERFLOW,POPOVER_CLIP` still reports everything but fails only for those.
+4. On the command line, `--fail-on HORIZONTAL_OVERFLOW,POPOVER_CLIP` still reports everything but fails only for those, warnings included.
 
 If a common pattern is reported by mistake, please [open an issue](https://github.com/skad0/spatial-check/issues) with a small HTML example.

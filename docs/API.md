@@ -35,9 +35,9 @@ import { auditPage, capture, runJourney, spatialMatchers } from '@spatial-check/
 
 | Matcher | Expects |
 |---|---|
-| `toPassSpatialAudit(options)` | A page, snapshots or a report without findings |
-| `toHaveNoSpatialRegressions()` | A `diff()` report without findings |
-| `toPassAllSteps()` | A `runJourney()` result without findings |
+| `toPassSpatialAudit(options)` | A page, snapshots or a report without errors |
+| `toHaveNoSpatialRegressions()` | A `diff()` report without errors |
+| `toPassAllSteps()` | A `runJourney()` result without errors |
 
 ```ts
 const before = await capture(page);
@@ -58,7 +58,7 @@ if (!report.ok) console.log(report.findings);
 
 **`audit(snapshots, options)`** and **`diff(before, after, options)`** are pure functions with no dependencies. They work on geometry from any source, as long as it follows the [snapshot format](../INTERFACE.md#snapshot).
 
-Both take `rules`, `ignoreSelectors`, `ignoreIds` and the thresholds listed in [Rules](RULES.md); `DEFAULT_AUDIT_OPTIONS` and `DEFAULT_DIFF_OPTIONS` hold the defaults. `audit` also takes `minTargetPx` and `forbiddenText`.
+Both take `rules`, `ignoreSelectors`, `ignoreIds` and the thresholds listed in [Rules](RULES.md); `DEFAULT_AUDIT_OPTIONS` and `DEFAULT_DIFF_OPTIONS` hold the defaults. `rules` also sets the [severity](RULES.md#severity) of each rule, and an unknown one throws. `audit` also takes `minTargetPx` and `forbiddenText`.
 
 A report looks like this:
 
