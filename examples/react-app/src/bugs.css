@@ -1,0 +1,55 @@
+/* Regressions switched on by `?bug=<mode>`. Each is a mistake that ships in real apps. */
+
+/* HORIZONTAL_OVERFLOW: a desktop min-width left on a responsive card. */
+[data-bug='mobile-overflow'] .hero {
+  min-width: 520px;
+}
+
+/* POPOVER_CLIP: overflow added to the bar for an unrelated fix. */
+[data-bug='popover-clip'] .topbar {
+  overflow: hidden;
+}
+
+/* UNINTENDED_OVERLAP: a negative margin pulls one card over its neighbour. */
+@media (min-width: 761px) {
+  [data-bug='card-overlap'] .metric + .metric {
+    margin-left: -48px;
+  }
+}
+
+/* CONTAINER_CLIP: the filters no longer fit, and are cut off instead of wrapping. */
+[data-bug='clipped-toolbar'] .toolbar {
+  max-width: 320px;
+  overflow: hidden;
+}
+
+[data-bug='clipped-toolbar'] .toolbar > * {
+  flex: none;
+}
+
+/* GRID_ROW_CRUSH: fixed rows, tested only with short text. */
+[data-bug='crushed-row'] .activity {
+  grid-auto-rows: 32px;
+}
+
+/* PEER_ASYMMETRY: cards stop stretching and one grows. */
+[data-bug='uneven-cards'] .metrics {
+  align-items: start;
+}
+
+[data-bug='uneven-cards'] .metric:nth-child(2) {
+  padding-bottom: 72px;
+}
+
+/* TARGET_TOO_SMALL: an icon-sized button. */
+[data-bug='tiny-target'] .actions-trigger {
+  width: 18px;
+  min-height: 18px;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* GAP_COLLAPSE, only after filtering: invisible in any single screenshot. */
+[data-bug='layout-shift'] .invoices:not([data-filter='All']) .invoice-table {
+  margin-top: -15px;
+}

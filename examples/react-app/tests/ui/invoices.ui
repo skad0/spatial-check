@@ -1,0 +1,40 @@
+# Data states: loaded, filtered, no match, failed and empty. Three entry states seed three backends.
+
+app Invoices @ 1280, 768, 390
+base "http://127.0.0.1:4173"
+import "./common.ui"
+
+state Loaded:
+  entry: do seedWorkspace(invoices: "ok") then open "/invoices"
+  see heading "Invoices", table "INV-2026-104", "INV-2026-101"
+  not see "Loading invoices"
+  -> activate button "Overdue"                       => OverdueOnly
+  -> fill "Search invoices" = "no such customer"     => NoMatch
+  -> activate button "INV-2026-104"                  => InvoiceDetails
+
+state OverdueOnly:
+  see "INV-2026-104", "INV-2026-102"
+  not see "INV-2026-101"
+  keep: alignment, gaps
+  -> activate button "All" => Loaded
+
+state NoMatch:
+  see heading "No matching invoices"
+  not see "INV-2026-104"
+  -> activate "Clear filters" => Loaded
+
+state InvoiceDetails:
+  see dialog "Invoice INV-2026-104", "Northwind Traders International Holdings", "$1,240.00"
+  -> activate "Send reminder" => ReminderSent
+
+state ReminderSent:
+  see status "Reminder sent to Northwind Traders"
+
+state LoadFailed:
+  entry: do seedWorkspace(invoices: "error") then open "/invoices"
+  see alert "Invoices could not be loaded"
+  -> activate "Try again" => Loaded
+
+state NoInvoices:
+  entry: do seedWorkspace(invoices: "empty") then open "/invoices"
+  see heading "No invoices yet"

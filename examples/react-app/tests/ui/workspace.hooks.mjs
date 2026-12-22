@@ -1,21 +1,14 @@
-// Companion JS hooks invoked from tests/ui/workspace.ui via `do seedWorkspace(...)`.
-// Keeps auth, API seeding, and localStorage setup out of the declarative .ui spec.
+// Hooks called from the .ui specs with `do seedWorkspace(...)`.
+//
+// The runner opens the app before running hooks, so the page has the right origin and storage is
+// writable. The spec's own `open` then loads the page again, and the app starts with this data.
 
-export const seedLog = [];
-
-export async function seedWorkspace(args = {}, ctx = {}) {
-  const payload = {
-    planName: args.plan || 'Starter Plan',
-    members: [
-      { name: 'Elena Novak', email: 'elena@acme.dev', role: 'Admin' },
-      { name: 'Marcus Chen', email: 'marcus@acme.dev', role: 'Editor' },
-      { name: 'Priya Patel', email: 'priya@acme.dev', role: 'Viewer' },
-    ],
-  };
-  seedLog.push({ run: ctx.run || 'unknown', plan: payload.planName });
-  // In a real app, call your test seed HTTP endpoint here (e.g. `await fetch(seedUrl, { method: 'POST', ... })`)
-  // or inject via a Playwright page helper if using a custom driver wrapper.
-  ctx.seedPayload = payload;
+/** @param args {{ plan?: string, invoices?: 'ok' | 'empty' | 'error' }} */
+export async function seedWorkspace({ plan = 'Starter Plan', invoices = 'ok' }, { driver }) {
+  await driver.page.evaluate(
+    (seed) => localStorage.setItem('pulseboard_seed', JSON.stringify(seed)),
+    { planName: plan, invoices },
+  );
 }
 
 export default { seedWorkspace };

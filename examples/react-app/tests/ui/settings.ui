@@ -1,0 +1,32 @@
+# A form with validation, unsaved changes, native controls and a guarded destructive action.
+
+app Settings @ 1280, 768, 390
+base "http://127.0.0.1:4173"
+import "./common.ui"
+
+state Saved (open "/settings"):
+  see textbox "Workspace name", radio "Weekly", switch "Overdue invoice alerts", checkbox "Product newsletter"
+  not see "You have unsaved changes"
+  -> click radio "Daily" then click checkbox "Product newsletter" => Edited
+  -> clear "Workspace name"                                       => NameMissing
+  -> activate "Delete workspace"                                  => ConfirmDelete
+
+state Edited:
+  see status "You have unsaved changes", button "Save changes"
+  keep: alignment
+  -> activate "Discard"      => Saved
+  -> activate "Save changes" => SavedNotice
+
+state NameMissing:
+  see alert "Workspace name is required"
+  -> fill "Workspace name" = "Acme Research" => Edited
+
+state SavedNotice:
+  see status "Settings saved"
+  not see "You have unsaved changes"
+  -> activate "Dismiss" => Saved
+
+state ConfirmDelete:
+  see dialog "Delete Acme", button "Delete forever"
+  -> fill "Type" = "wrong name" => ConfirmDelete
+  -> press Escape               => Saved

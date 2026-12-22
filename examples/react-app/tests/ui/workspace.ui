@@ -1,98 +1,26 @@
-# PulseBoard React App — Full Multi-Step User Journey Spec
-# Demonstrates:
-# - Global responsive geometry invariants across desktop (1280), tablet (768) & mobile (390)
-# - Companion JS hooks (`do seedWorkspace(...)`) for deterministic localStorage seeding
-# - Multi-step 4-stage Upgrade Wizard (Plan -> Billing + Promo -> Review -> Success)
-# - Popover menu dismissal via keyboard Escape OR backdrop click (`press Escape | click outside`)
-# - Tab navigation (Overview, Invoices with filters, Team directory + Invite slide-over drawer)
-# - Transition diff() checks (`keep: alignment, gaps`) and opt-in screenshots
+# The landing page and its Actions menu.
 
-app PulseBoardReact @ 1280, 768, 390
+app Workspace @ 1280, 768, 390
 base "http://127.0.0.1:4173"
-
-always:
-  layout: strict
-  tap >= 24px
-  forbid /\{\{[^}]+\}\}|undefined|NaN/
-
-alias activate = click | tap
-alias confirm  = click | tap
-
-setup BootWorkspace:
-  do seedWorkspace(plan: "Starter Plan")
-  open "/"
-  wait "Workspace Overview"
+import "./common.ui"
 
 state Overview:
-  entry: use BootWorkspace
-  see heading "Workspace Overview", "Monthly Spend", "Active Seats", button "Upgrade Plan"
-  not see "Subscription upgraded", "Invalid email address"
-  -> activate "Actions"      => ActionsMenu
-  -> activate "Upgrade Plan" => UpgradeStep1_Plan
-  -> activate "Invoices"     => InvoicesView
-  -> activate "Team"         => TeamView
+  entry: do seedWorkspace(plan: "Pro Plan") then open "/"
+  see heading "Workspace overview", heading "Usage this month", button "Compare plans"
+  see progressbar "Storage"
+  -> activate "Actions" => ActionsMenu
 
 state ActionsMenu:
-  see menu ["Export CSV", "Invite member", "Billing settings"]
+  see menu ["Export CSV", "Invite member", "Change plan"]
   keep: alignment, gaps
   -> press Escape | click outside => Overview
-  -> activate "Invite member"     => InviteDrawer
+  -> activate "Export CSV"        => ExportQueued
+  -> activate "Invite member"     => InviteForm
 
-state UpgradeStep1_Plan:
-  see dialog "Upgrade workspace plan", "Pro Plan", "Enterprise Plan", button "Continue to Billing"
-  -> activate "Enterprise Plan" then activate "Continue to Billing" => UpgradeStep2_Billing
-  -> press Escape | activate "Cancel"                               => Overview
+state ExportQueued:
+  see status "CSV export queued"
+  -> activate "Dismiss" => Overview
 
-state UpgradeStep2_Billing:
-  see dialog "Upgrade workspace plan", "Company name", "Billing email", "Promo code"
-  -> fill "Company name" = "Orbital Systems" then fill "Billing email" = "finance@orbital.io" then fill "Promo code" = "SAVE20" then confirm "Apply promo" => UpgradeStep2_PromoApplied
-  -> activate "Back" => UpgradeStep1_Plan
-
-state UpgradeStep2_PromoApplied:
-  see "20% discount applied", button "Review Order"
-  not see "Invalid promo code"
-  -> activate "Review Order" => UpgradeStep3_Review
-
-state UpgradeStep3_Review:
-  see dialog "Upgrade workspace plan", "Orbital Systems", "finance@orbital.io", "Total due today", button "Confirm Upgrade"
-  keep: alignment, gaps
-  capture screenshot
-  -> activate "Back"            => UpgradeStep2_Billing
-  -> activate "Confirm Upgrade" => UpgradeSuccess
-
-state UpgradeSuccess:
-  see "Subscription upgraded", button "Return to Workspace"
-  capture screenshot
-  -> activate "Return to Workspace" => Overview
-
-state InvoicesView:
-  see heading "Billing Invoices", "INV-2026-101", "INV-2026-102"
-  keep: alignment
-  -> activate "Overdue"  => InvoicesOverdue
-  -> activate "Overview" => Overview
-
-state InvoicesOverdue:
-  see "INV-2026-102", "Overdue"
-  not see "INV-2026-101"
-  -> activate "All" => InvoicesView
-
-state TeamView:
-  see heading "Team Directory", "Elena Novak", button "Invite member"
-  keep: alignment
-  -> activate "Invite member" => InviteDrawer
-  -> activate "Overview"      => Overview
-
-state InviteDrawer:
-  see dialog "Invite team member", "Member email", button "Send Invite"
-  -> fill "Member email" = "new.hire@orbital.io" then select "Role" = "Admin" then activate "Send Invite" => TeamMemberInvited
-  -> press Escape | activate "Cancel" => TeamView
-
-state TeamMemberInvited:
-  see heading "Team Directory", "Invitation sent to new.hire@orbital.io", "new.hire@orbital.io"
-  -> activate "Overview" => Overview
-
-flow upgrade_checkout:
-  Overview -> UpgradeStep1_Plan -> UpgradeStep2_Billing -> UpgradeStep2_PromoApplied -> UpgradeStep3_Review -> UpgradeSuccess -> Overview
-
-flow team_invite_flow:
-  Overview -> TeamView -> InviteDrawer -> TeamMemberInvited -> Overview
+state InviteForm:
+  see dialog "Invite team member"
+  -> press Escape => Overview

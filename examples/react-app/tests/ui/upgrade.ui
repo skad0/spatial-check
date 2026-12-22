@@ -1,0 +1,42 @@
+# The plan upgrade wizard: every step, a rejected promo code, and every way out.
+
+app Upgrade @ 1280, 768, 390
+base "http://127.0.0.1:4173"
+import "./common.ui"
+
+state Overview:
+  entry: do seedWorkspace(plan: "Starter Plan") then open "/"
+  see heading "Workspace overview"
+  -> activate button "Upgrade" => ChoosePlan
+
+state ChoosePlan:
+  see dialog "Upgrade workspace plan", button "Pro Plan", button "Enterprise Plan"
+  -> activate "Enterprise Plan" then activate "Continue to billing" => Billing
+  -> press Escape | activate "Cancel"                               => Overview
+
+state Billing:
+  see textbox "Company name", textbox "Billing email", textbox "Promo code"
+  -> fill "Promo code" = "SAVE99" then activate "Apply promo"  => PromoRejected
+  -> fill "Promo code" = "SAVE20" then activate "Apply promo"  => PromoApplied
+
+state PromoRejected:
+  see alert "This promo code is not valid"
+  not see "20% discount applied"
+  -> fill "Promo code" = "SAVE20" then press Enter => PromoApplied
+
+state PromoApplied:
+  see "20% discount applied"
+  not see "not valid"
+  -> activate "Review order" => Review
+
+state Review:
+  see dialog "Upgrade workspace plan", "Enterprise Plan", "$159.20", button "Confirm upgrade"
+  capture screenshot
+  -> activate "Confirm upgrade" => Upgraded
+
+state Upgraded:
+  see status "You are now on the Enterprise Plan"
+  -> activate "Return to workspace" => Overview
+
+flow happy_path:
+  Overview -> ChoosePlan -> Billing -> PromoApplied -> Review -> Upgraded -> Overview

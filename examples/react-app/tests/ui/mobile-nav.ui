@@ -1,0 +1,20 @@
+# Phone only. The Menu button does not exist on wider screens, so this flow has its own viewport list.
+
+app MobileNav @ 390
+base "http://127.0.0.1:4173"
+import "./common.ui"
+
+state Overview (open "/"):
+  see heading "Workspace overview", button "Menu"
+  not see link "Invoices"
+  -> tap "Menu" => NavOpen
+
+state NavOpen:
+  see link "Overview", link "Invoices", link "Team", link "Settings"
+  -> press Escape           => Overview
+  -> tap link "Invoices"    => Invoices
+
+state Invoices:
+  see heading "Invoices", "INV-2026-104"
+  not see link "Settings"
+  -> tap "Menu" then tap link "Overview" => Overview

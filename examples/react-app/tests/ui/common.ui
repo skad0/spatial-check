@@ -1,0 +1,8 @@
+# Shared by every spec in this folder.
+
+always:
+  layout: strict
+  tap >= 24px
+  forbid /\{\{[^}]+\}\}|undefined|NaN/
+
+alias activate = click | tap

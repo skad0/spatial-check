@@ -1,0 +1,31 @@
+# Inviting a teammate, with validation, and removing one behind a confirmation.
+
+app Team @ 1280, 768, 390
+base "http://127.0.0.1:4173"
+import "./common.ui"
+
+state Team (open "/team"):
+  see heading "Team", "elena@acme.dev", button "Remove Marcus Chen"
+  -> activate "Invite member"             => InviteForm
+  -> activate button "Remove Marcus Chen" => ConfirmRemoval
+
+state InviteForm:
+  see dialog "Invite team member", textbox "Member email", combobox "Role"
+  -> fill "Member email" = "not-an-email" then activate "Send invite" => InviteRejected
+  -> press Escape | click outside | activate "Cancel"                 => Team
+
+state InviteRejected:
+  see alert "Enter a valid email address"
+  -> fill "Member email" = "sam@acme.dev" then select "Role" = "Admin" then activate "Send invite" => Invited
+
+state Invited:
+  see status "Invitation sent to sam@acme.dev", button "Remove sam"
+
+state ConfirmRemoval:
+  see dialog "Remove Marcus Chen?"
+  -> press Escape | activate "Keep member" => Team
+  -> activate "Remove from workspace"      => Removed
+
+state Removed:
+  see status "Marcus Chen was removed"
+  not see "marcus@acme.dev"

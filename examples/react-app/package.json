@@ -3,16 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Reference React 19 + Vite SaaS workspace app demonstrating multi-step Stateflow (.ui) journeys, spatial-check layout audits, CI reporters (--html/--junit/--sarif), and offline SHA-256 replay.",
+  "description": "React 19 + Vite dashboard tested with Stateflow .ui specs, layout audits and offline replay.",
   "scripts": {
-    "dev": "vite --port 4173",
+    "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview --port 4173",
-    "test:ui:validate": "stateflow validate tests/ui/workspace.ui",
-    "test:ui:graph": "stateflow graph tests/ui/workspace.ui --mermaid",
-    "test:ui:run": "stateflow run tests/ui/workspace.ui --hooks tests/ui/workspace.hooks.mjs --base-url http://127.0.0.1:4173 --record test-results/recordings --html test-results/stateflow-report.html --junit test-results/junit.xml --sarif test-results/results.sarif --compact",
-    "test:ui:replay": "stateflow replay test-results/recordings --compact",
-    "test": "npm run build && node --test tests/e2e.test.mjs"
+    "preview": "vite preview",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:ui": "stateflow run tests/ui/workspace.ui --hooks tests/ui/workspace.hooks.mjs --base-url http://127.0.0.1:4173 --record test-results/cli/recording --html test-results/cli/report.html --screenshot-dir test-results/cli/screenshots",
+    "test:ui:replay": "stateflow replay test-results/cli/recording",
+    "test:ui:graph": "stateflow graph tests/ui/workspace.ui --mermaid"
   },
   "dependencies": {
     "react": "^19.1.0",

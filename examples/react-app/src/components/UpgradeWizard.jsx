@@ -1,241 +1,146 @@
-import React, { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { formatMoney } from '../lib/api.js';
+import { isBug } from '../lib/bugs.js';
+import Field from './Field.jsx';
+import Modal from './Modal.jsx';
 
-const PLANS = {
-  pro: { id: 'pro', name: 'Pro Plan', monthly: 49, seats: 'Up to 15 seats' },
-  enterprise: { id: 'enterprise', name: 'Enterprise Plan', monthly: 199, seats: 'Unlimited seats + SSO' },
-};
+const PLANS = [
+  { name: 'Pro Plan', monthly: 49, seats: 'Up to 15 seats' },
+  { name: 'Enterprise Plan', monthly: 199, seats: 'Unlimited seats and SSO' },
+];
+const STEPS = ['Plan', 'Billing', 'Review', 'Done'];
+const PROMO_RATE = 0.2;
 
-export default function UpgradeWizard({ bugMode, onClose, onComplete }) {
-  const [step, setStep] = useState(1); // 1=Plan, 2=Billing, 3=Review, 4=Success
-  const [selectedPlan, setSelectedPlan] = useState('pro');
+export default function UpgradeWizard({ onClose, onUpgraded }) {
+  const [step, setStep] = useState(0);
+  const [plan, setPlan] = useState(PLANS[0]);
   const [company, setCompany] = useState('Acme Labs');
   const [email, setEmail] = useState('billing@acme.dev');
-  const [promoInput, setPromoInput] = useState('');
-  const [promoApplied, setPromoApplied] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [promo, setPromo] = useState('');
+  const [isPromoApplied, setPromoApplied] = useState(false);
+  const [errors, setErrors] = useState({});
 
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const discount = isPromoApplied ? plan.monthly * PROMO_RATE : 0;
+  const total = plan.monthly - discount;
 
-  const plan = PLANS[selectedPlan];
-  const subtotal = plan.monthly;
-  const discount = promoApplied ? Math.round(subtotal * 0.2 * 100) / 100 : 0;
-  const total = Math.round((subtotal - discount) * 100) / 100;
-
-  function handleApplyPromo() {
-    if (bugMode === 'broken-wizard') {
-      // Simulated regression: promo button fails to apply SAVE20
-      return;
-    }
-    if (promoInput.trim().toUpperCase() === 'SAVE20') {
-      setPromoApplied(true);
-      setErrorMsg('');
-    } else {
-      setPromoApplied(false);
-      setErrorMsg('Invalid promo code');
-    }
+  function applyPromo() {
+    if (isBug('broken-wizard')) return;
+    const isValid = promo.trim().toUpperCase() === 'SAVE20';
+    setPromoApplied(isValid);
+    setErrors({ ...errors, promo: isValid ? '' : 'This promo code is not valid' });
   }
 
-  function handleToReview() {
-    if (!company.trim()) {
-      setErrorMsg('Company name is required');
-      return;
-    }
-    if (!email.includes('@')) {
-      setErrorMsg('Invalid email address');
-      return;
-    }
-    setErrorMsg('');
+  function reviewOrder() {
+    const next = {
+      company: company.trim() ? '' : 'Company name is required',
+      email: email.includes('@') ? '' : 'Enter a valid email address',
+    };
+    setErrors(next);
+    if (!next.company && !next.email) setStep(2);
+  }
+
+  function confirm() {
+    onUpgraded(plan.name);
     setStep(3);
   }
 
-  function handleConfirm() {
-    setStep(4);
-    onComplete({ planName: plan.name, total, promoApplied });
-  }
-
   return (
-    <div
-      className="backdrop"
-      data-testid="upgrade-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Upgrade workspace plan">
-        <div className="dialog-head">
-          <h2>Upgrade workspace plan</h2>
-          <button type="button" className="btn" onClick={onClose} aria-label="Close wizard">
-            Close
-          </button>
-        </div>
+    <Modal title="Upgrade workspace plan" onClose={onClose}>
+      <ol className="stepper" aria-label="Progress">
+        {STEPS.map((label, i) => (
+          <li key={label} aria-current={i === step ? 'step' : undefined}>
+            {label}
+          </li>
+        ))}
+      </ol>
 
-        <div className="stepper" aria-label="Upgrade steps">
-          <span className={`step-pill ${step === 1 ? 'active' : ''}`}>1. Plan</span>
-          <span className={`step-pill ${step === 2 ? 'active' : ''}`}>2. Billing</span>
-          <span className={`step-pill ${step === 3 ? 'active' : ''}`}>3. Review</span>
-          <span className={`step-pill ${step === 4 ? 'active' : ''}`}>4. Done</span>
-        </div>
-
-        {errorMsg ? (
-          <div className="banner banner-error" role="alert">
-            {errorMsg}
+      {step === 0 && (
+        <>
+          <div className="plan-options">
+            {PLANS.map((p) => (
+              <button key={p.name} type="button" className="plan-option" aria-pressed={p === plan} onClick={() => setPlan(p)}>
+                <strong>{p.name}</strong>
+                <span>{formatMoney(p.monthly)} per month</span>
+                <span className="muted">{p.seats}</span>
+              </button>
+            ))}
           </div>
-        ) : null}
+          <footer className="dialog-foot">
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setStep(1)}>
+              Continue to billing
+            </button>
+          </footer>
+        </>
+      )}
 
-        {step === 1 && (
-          <>
-            <p className="muted">Choose a plan for your team workspace.</p>
-            <div className="plan-options">
-              {Object.values(PLANS).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="plan-option"
-                  aria-pressed={selectedPlan === p.id}
-                  onClick={() => setSelectedPlan(p.id)}
-                >
-                  <strong>{p.name}</strong>
-                  <span>${p.monthly}/mo</span>
-                  <span className="muted">{p.seats}</span>
-                </button>
-              ))}
-            </div>
-            <div className="dialog-footer">
-              <button type="button" className="btn" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
-                Continue to Billing
-              </button>
-            </div>
-          </>
-        )}
+      {step === 1 && (
+        <>
+          <Field label="Company name" value={company} error={errors.company} onChange={(e) => setCompany(e.target.value)} />
+          <Field label="Billing email" type="email" value={email} error={errors.email} onChange={(e) => setEmail(e.target.value)} />
+          <div className="field-with-action">
+            <Field
+              label="Promo code"
+              value={promo}
+              error={errors.promo}
+              onChange={(e) => setPromo(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && applyPromo()}
+            />
+            <button type="button" className="btn" onClick={applyPromo}>
+              Apply promo
+            </button>
+          </div>
+          {isPromoApplied && (
+            <p className="banner banner-success" role="status">
+              20% discount applied
+            </p>
+          )}
+          <footer className="dialog-foot">
+            <button type="button" className="btn" onClick={() => setStep(0)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-primary" onClick={reviewOrder}>
+              Review order
+            </button>
+          </footer>
+        </>
+      )}
 
-        {step === 2 && (
-          <>
-            <div className="field">
-              <label htmlFor="wizard-company">Company name</label>
-              <input
-                id="wizard-company"
-                className="input"
-                type="text"
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-              />
-            </div>
+      {step === 2 && (
+        <>
+          <dl className="summary">
+            <div><dt>Plan</dt><dd>{plan.name}</dd></div>
+            <div><dt>Company</dt><dd>{company}</dd></div>
+            <div><dt>Billing email</dt><dd>{email}</dd></div>
+            {isPromoApplied && <div><dt>Promo SAVE20</dt><dd>−{formatMoney(discount)}</dd></div>}
+            <div className="summary-total"><dt>Total due today</dt><dd>{formatMoney(total)}</dd></div>
+          </dl>
+          <footer className="dialog-foot">
+            <button type="button" className="btn" onClick={() => setStep(1)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-primary" onClick={confirm}>
+              Confirm upgrade
+            </button>
+          </footer>
+        </>
+      )}
 
-            <div className="field">
-              <label htmlFor="wizard-email">Billing email</label>
-              <input
-                id="wizard-email"
-                className="input"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="wizard-promo">Promo code</label>
-              <div className="inline-row">
-                <input
-                  id="wizard-promo"
-                  className="input"
-                  type="text"
-                  placeholder="Enter SAVE20"
-                  value={promoInput}
-                  onChange={(e) => setPromoInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleApplyPromo();
-                  }}
-                />
-                <button type="button" className="btn" onClick={handleApplyPromo}>
-                  Apply promo
-                </button>
-              </div>
-            </div>
-
-            {promoApplied ? (
-              <div className="banner banner-success">20% discount applied (-${discount.toFixed(2)})</div>
-            ) : null}
-
-            <div className="dialog-footer">
-              <button type="button" className="btn" onClick={() => setStep(1)}>
-                Back
-              </button>
-              <button type="button" className="btn btn-primary" onClick={handleToReview}>
-                Review Order
-              </button>
-            </div>
-          </>
-        )}
-
-        {step === 3 && (
-          <>
-            <p className="muted">Review your subscription summary before confirming.</p>
-            <div className="summary-box" data-testid="order-summary">
-              <div className="summary-line">
-                <span>Selected plan</span>
-                <strong>{plan.name}</strong>
-              </div>
-              <div className="summary-line">
-                <span>Company</span>
-                <span>{company}</span>
-              </div>
-              <div className="summary-line">
-                <span>Billing email</span>
-                <span>{email}</span>
-              </div>
-              {promoApplied ? (
-                <div className="summary-line">
-                  <span>Promo (SAVE20)</span>
-                  <span>-${discount.toFixed(2)}</span>
-                </div>
-              ) : null}
-              <div className="summary-line">
-                <strong>Total due today</strong>
-                <strong>${total.toFixed(2)}/mo</strong>
-              </div>
-            </div>
-
-            <div className="dialog-footer">
-              <button type="button" className="btn" onClick={() => setStep(2)}>
-                Back
-              </button>
-              <button type="button" className="btn btn-primary" onClick={handleConfirm}>
-                Confirm Upgrade
-              </button>
-            </div>
-          </>
-        )}
-
-        {step === 4 && (
-          <>
-            <div className="banner banner-success">Subscription upgraded to {plan.name}</div>
-            <div className="summary-box">
-              <div className="summary-line">
-                <span>Receipt email</span>
-                <span>{email}</span>
-              </div>
-              <div className="summary-line">
-                <span>Monthly total</span>
-                <strong>${total.toFixed(2)}/mo</strong>
-              </div>
-            </div>
-            <div className="dialog-footer">
-              <button type="button" className="btn btn-primary" onClick={onClose}>
-                Return to Workspace
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+      {step === 3 && (
+        <>
+          <p className="banner banner-success" role="status">
+            You are now on the {plan.name}
+          </p>
+          <p className="muted">A receipt for {formatMoney(total)} is on its way to {email}.</p>
+          <footer className="dialog-foot">
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              Return to workspace
+            </button>
+          </footer>
+        </>
+      )}
+    </Modal>
   );
 }
