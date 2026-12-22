@@ -45,6 +45,7 @@ export const DIFF_KINDS = Object.freeze([
   'GRID_ROW_CRUSH',
   'PEER_ASYMMETRY',
   'BREAKPOINT_OVERFLOW',
+  'SECTION_COLLAPSE',
 ]);
 
 function normalizeSnapshots(snapshots) {
@@ -434,6 +435,24 @@ export function diff(before, after, options = {}) {
             },
           });
         }
+      }
+    }
+
+    // 8. SECTION_COLLAPSE (a section that had a height before)
+    if (isRuleEnabled('SECTION_COLLAPSE', opts.rules)) {
+      const isIgnored = (n) => isNodeIgnored(n, ignoreSet, checkOpts.ignoreSelectors);
+      for (const n of afterSnap.nodes || []) {
+        const prev = n.isCollapsed ? beforeById.get(n.id) : null;
+        if (!prev?.rect || prev.rect.h < 1 || isIgnored(n) || isIgnored(prev)) continue;
+        const beforeHeightPx = roundPx(prev.rect.h);
+        findings.push({
+          kind: 'SECTION_COLLAPSE',
+          severity: severityOf('SECTION_COLLAPSE', opts.rules),
+          viewportId: vpId,
+          nodeId: n.id,
+          message: `${n.id} collapsed from ${beforeHeightPx}px to no height`,
+          metrics: { beforeHeightPx, widthPx: roundPx(n.rect?.w ?? 0) },
+        });
       }
     }
 

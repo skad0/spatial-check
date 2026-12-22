@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `audit` finds more, so pages that passed before may get new findings. `TEXT_OCCLUDED` (text hidden behind another element) is an error. `BROKEN_WORD` and `SECTION_COLLAPSE` are warnings, which do not fail a check. All three are part of `layout: strict`.
+- Content cut off by a wrapper around the whole page is `HORIZONTAL_OVERFLOW` on the element itself. It used to be `CONTAINER_CLIP` on the wrapper, so check any `--fail-on`, `rules` or `expectedFindings` that name that rule.
+- Text placed on top of a picture or panel is no longer `UNINTENDED_OVERLAP`.
+- An unknown severity in `rules`, such as `{ PEER_ASYMMETRY: 'warn' }`, throws. Any text used to turn the rule on as an error.
+- **Rust crate:** `RuleFilter::Toggle` holds a `RuleSetting` instead of a `bool`, `FindingKind` has three new kinds, and `SpatialNode`, `SpatialSnapshot`, `AuditOptions` and `DiffOptions` have new fields.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

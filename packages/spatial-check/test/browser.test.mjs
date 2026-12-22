@@ -355,6 +355,43 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     }
   });
 
+  it('warns about sections that collapse because their content is missing', async () => {
+    const next = '<section style="height: 200px"><h2>Contact</h2></section>';
+    const cases = [
+      ['empty list', '<section id="s"><div class="list"></div></section>', ['#s']],
+      ['landmark by role', '<div role="complementary" id="s"></div>', ['#s']],
+      ['only the outermost', '<main id="s"><section></section></main>', ['#s']],
+      ['only a heading for screen readers', '<section id="s"><h2 style="position: absolute; width: 1px; height: 1px; overflow: hidden">Reviews</h2></section>', ['#s']],
+      ['only a skip link', '<header><a href="#" style="position: absolute; left: -9999px">Skip</a></header>', []],
+      ['only a visually hidden link', '<nav><a href="#" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Skip</a></nav>', []],
+      ['plain div', '<div id="s"><div></div></div>', []],
+      ['with content', '<section>Text</section>', []],
+      ['hidden', '<section style="display: none"></section><section style="visibility: hidden"></section><section aria-hidden="true" data-spatial-ignore></section>', []],
+      ['content shown out of flow', '<section style="position: relative"><p style="position: absolute">Text</p></section>', []],
+      ['closed accordion', '<section style="height: 0; overflow: hidden"><p>Text</p></section>', []],
+      ['menu hidden at this width', '<nav><ul style="display: none"><li>Home</li></ul></nav>', []],
+      ['closed menu', '<nav><div aria-hidden="true"></div></nav>', []],
+      ['waiting for messages', '<section aria-live="polite"></section><section><div aria-live="polite"></div></section>', []],
+      ['loading', '<section aria-busy="true"></section>', []],
+      ['overlay container', '<section style="position: fixed; top: 0"></section>', []],
+    ];
+    const snap = async (html) => {
+      await page.setContent(`<style>* { margin: 0 }</style>${html}${next}`);
+      return capture(page, { viewports: [390] });
+    };
+    for (const [name, html, expected] of cases) {
+      const report = audit(await snap(html));
+      assert.deepEqual(report.findings.map((f) => `${f.kind} ${f.severity} ${f.nodeId}`), expected.map((id) => `SECTION_COLLAPSE warning ${id}`), name);
+    }
+
+    const full = await snap('<section id="s"><p>Great chair</p></section>');
+    const empty = await snap('<section id="s"></section>');
+    const collapsed = diff(full, empty).findings.filter((f) => f.kind === 'SECTION_COLLAPSE');
+    assert.deepEqual(collapsed.map((f) => [f.nodeId, f.severity, f.metrics.beforeHeightPx > 10]), [['#s', 'warning', true]]);
+    assert.deepEqual(diff(empty, empty).findings, []);
+    assert.deepEqual(diff(full, await snap('')).findings.filter((f) => f.kind === 'SECTION_COLLAPSE'), [], 'a section that is gone');
+  });
+
   it('looks through a wrapper that clips the whole page', async () => {
     const buy = '<main><button id="buy" style="display: block; width: 140px; height: 44px; margin-left: 330px">Buy now</button></main>';
     const slides = '<div style="display: flex; width: 900px"><p style="width: 450px">One</p><p style="width: 450px">Two</p></div>';

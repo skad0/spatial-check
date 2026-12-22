@@ -368,6 +368,22 @@ export function captureDomSnapshot(options = {}) {
     return clamps ? 'y' : null;
   };
 
+  const SECTION = 'section,header,footer,nav,main,aside,[role="region"],[role="banner"],[role="contentinfo"],[role="navigation"],[role="main"],[role="complementary"],[role="search"]';
+  /**
+   * A section that takes part in the layout but has no height, because its content is missing. Not one
+   * that hides its content on purpose, waits for messages or data, or shows it out of flow.
+   */
+  const isCollapsedSection = (el, node, win, contents) =>
+    node.rect.h < 1 && !node.ignored && !node.isFloating && matches(el, SECTION) && !el.shadowRoot &&
+    !matches(el, '[aria-live],[aria-busy="true"]') &&
+    // A heading for screen readers alone is not content; a skip link is.
+    !contents.some((n) => n.isInteractive || (n.rect.w > 2 && n.rect.h > 2)) &&
+    !Array.from(el.querySelectorAll('*')).some((ch) => {
+      if (SKIP.has(ch.tagName)) return false;
+      const cs = win.getComputedStyle(ch);
+      return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0 || matches(ch, '[aria-hidden="true"],[aria-live],[aria-busy="true"]');
+    });
+
   const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
   const MAX_WORD_LENGTH = 30;
   /** An ordinary word or a hyphenated one. URLs, identifiers and hashes are expected to be split. */
@@ -619,7 +635,7 @@ export function captureDomSnapshot(options = {}) {
       gridRow, gridCol, gridRowTrackPx,
       textSnippet: '',
     };
-    nodes.push(node);
+    const index = nodes.push(node);
     // Dialogs, menus, floats and sticky bars cover the page on purpose, so only one layer is compared.
     if (isFloating || isPopover || node.allowsOverlap) inherited.layer = id;
     else inherited.layer = context.layer;
@@ -672,6 +688,11 @@ export function captureDomSnapshot(options = {}) {
     }
 
     node.isLeaf = emitted === 0;
+    const contents = node.rect.h < 1 ? nodes.slice(index) : [];
+    if (isCollapsedSection(el, node, win, contents)) {
+      node.isCollapsed = true;
+      for (const n of contents) delete n.isCollapsed; // the outermost one says it all
+    }
     node.textSnippet = isStructural ? '' : readText(el, node.isLeaf);
     const ink = node.ignored ? null : inkBounds(el, r, win, node.isLeaf, inherited.clip);
     node.inkRect = ink && {

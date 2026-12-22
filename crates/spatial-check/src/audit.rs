@@ -278,6 +278,19 @@ fn audit_snapshot(
         }
     }
 
+    if on(FindingKind::SectionCollapse) {
+        for node in snapshot.nodes.iter().filter(|n| n.is_collapsed && !limits.ignores(n)) {
+            out.push(finding(
+                FindingKind::SectionCollapse,
+                vp,
+                &node.id,
+                None,
+                format!("{} has no height, so its content is missing", node.id),
+                json!({ "widthPx": round2(node.rect.w) }),
+            ));
+        }
+    }
+
     if let Some(min) = opts.min_target_px.filter(|&m| m > 0.0)
         && on(FindingKind::TargetTooSmall)
     {

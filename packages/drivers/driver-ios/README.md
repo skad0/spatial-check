@@ -47,7 +47,7 @@ WebDriverAgent reports bounding boxes only, so `CONTAINER_CLIP` is skipped. To e
    ```
 3. Pass `swiftHookUrl: 'http://127.0.0.1:8101'` to the driver.
 
-`GRID_ROW_CRUSH`, `TEXT_OCCLUDED` and `BROKEN_WORD` need a browser and are always skipped.
+`GRID_ROW_CRUSH`, `TEXT_OCCLUDED`, `BROKEN_WORD` and `SECTION_COLLAPSE` need a browser and are always skipped.
 
 ## Options
 

@@ -87,6 +87,13 @@ export const SPATIAL_SARIF_RULES = Object.freeze([
     defaultConfiguration: { level: 'warning' },
     properties: { tags: ['layout', 'content', 'responsive'] },
   },
+  {
+    id: 'SECTION_COLLAPSE',
+    name: 'SectionCollapse',
+    shortDescription: { text: 'A section has no height because its content is missing' },
+    defaultConfiguration: { level: 'warning' },
+    properties: { tags: ['layout', 'content'] },
+  },
   // Regression diff() rules
   {
     id: 'DIFF:OVERLAP',
@@ -135,6 +142,13 @@ export const SPATIAL_SARIF_RULES = Object.freeze([
     name: 'DiffBreakpointOverflowRegression',
     shortDescription: { text: 'New or worsened horizontal overflow at a viewport breakpoint' },
     defaultConfiguration: { level: 'error' },
+    properties: { tags: ['layout', 'regression', 'diff'] },
+  },
+  {
+    id: 'DIFF:SECTION_COLLAPSE',
+    name: 'DiffSectionCollapseRegression',
+    shortDescription: { text: 'A section that had content collapsed to no height' },
+    defaultConfiguration: { level: 'warning' },
     properties: { tags: ['layout', 'regression', 'diff'] },
   },
   // Replay assertion mismatch rule

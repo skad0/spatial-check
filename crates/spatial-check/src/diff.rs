@@ -223,6 +223,24 @@ fn diff_viewport(
         }
     }
 
+    if on(FindingKind::SectionCollapse) {
+        let known: HashMap<&str, &SpatialNode> = before.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        for node in after.nodes.iter().filter(|n| n.is_collapsed && !limits.ignores(n)) {
+            let Some(prev) = known.get(node.id.as_str()).filter(|p| p.rect.h >= 1.0 && !limits.ignores(p)) else {
+                continue;
+            };
+            let height = round2(prev.rect.h);
+            out.push(finding(
+                FindingKind::SectionCollapse,
+                vp,
+                &node.id,
+                None,
+                format!("{} collapsed from {height}px to no height", node.id),
+                json!({ "beforeHeightPx": height, "widthPx": round2(node.rect.w) }),
+            ));
+        }
+    }
+
     if on(FindingKind::BreakpointOverflow) {
         let known: HashMap<&str, f64> = horizontal_overflows(before, &limits)
             .iter()

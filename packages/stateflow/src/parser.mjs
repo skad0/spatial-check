@@ -32,6 +32,8 @@ const LAYOUT_RULE_MAP = {
   'no hidden-text': 'TEXT_OCCLUDED',
   'no-broken-words': 'BROKEN_WORD',
   'no broken-words': 'BROKEN_WORD',
+  'no-collapsed-sections': 'SECTION_COLLAPSE',
+  'no collapsed-sections': 'SECTION_COLLAPSE',
 };
 
 const ALL_LAYOUT_RULES = [
@@ -43,6 +45,7 @@ const ALL_LAYOUT_RULES = [
   'GRID_ROW_CRUSH',
   'TEXT_OCCLUDED',
   'BROKEN_WORD',
+  'SECTION_COLLAPSE',
 ];
 
 const DIFF_RULE_MAP = {
@@ -56,6 +59,7 @@ const DIFF_RULE_MAP = {
   overflow: 'BREAKPOINT_OVERFLOW',
   peers: 'PEER_ASYMMETRY',
   grid: 'GRID_ROW_CRUSH',
+  sections: 'SECTION_COLLAPSE',
 };
 
 const ALL_DIFF_RULES = [
@@ -66,6 +70,7 @@ const ALL_DIFF_RULES = [
   'GRID_ROW_CRUSH',
   'PEER_ASYMMETRY',
   'BREAKPOINT_OVERFLOW',
+  'SECTION_COLLAPSE',
 ];
 
 const KNOWN_ROLES = new Set([

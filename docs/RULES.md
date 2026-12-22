@@ -17,6 +17,7 @@ Sizes are CSS pixels. Thresholds are options with the names shown; the defaults 
 | `TARGET_TOO_SMALL` | A control is smaller than the minimum on either side | off until you set `minTargetPx` |
 | `TEXT_OCCLUDED` | Text is [hidden behind another element](#text-in-front-and-behind) | `hiddenTextPx` 8, along the line |
 | `BROKEN_WORD` *(warning)* | A word is [split over several lines](#broken-words) | |
+| `SECTION_COLLAPSE` *(warning)* | A section [has no height](#collapsed-sections), because its content is missing | |
 | `FORBIDDEN_TEXT` | Visible text matches a pattern you forbid | off until you set `forbiddenText` |
 
 ### What they ignore on purpose
@@ -42,6 +43,12 @@ Not reported: text under see-through boxes, and under dialogs, menus, floats, st
 With `overflow-wrap: anywhere` or `word-break: break-word`, a container that is too narrow splits words instead of overflowing. The finding quotes the first split word in the element.
 
 Not reported: breaks after a hyphen, at `&shy;` or at `<wbr>`; text with `hyphens: auto`; Chinese, Japanese, Korean, Thai and other scripts that wrap between characters; and URLs, identifiers, code and anything over 30 letters.
+
+### Collapsed sections
+
+A section whose content is missing or did not load takes up no space, so nothing looks wrong. The rule covers `section`, `header`, `footer`, `nav`, `main`, `aside` and the matching roles. An empty section can be intended, so this is a warning; in `diff()` it means that the section had a height before.
+
+Not reported: sections that hide what they contain, that show it out of flow, or that wait for it (`aria-live`, `aria-busy="true"`).
 
 ### Page wrappers
 
@@ -77,6 +84,7 @@ Elements with the role `menu`, `listbox`, `dialog`, `alertdialog` or `tooltip`, 
 | `OVERLAP` | A new overlap, between siblings or from spilled content | as `UNINTENDED_OVERLAP` |
 | `BREAKPOINT_OVERFLOW` | New or worse horizontal overflow | as `HORIZONTAL_OVERFLOW` |
 | `CONTAINER_CLIP`, `GRID_ROW_CRUSH`, `PEER_ASYMMETRY` | New or worse than before | as the audit rule |
+| `SECTION_COLLAPSE` *(warning)* | A section that had a height has none now | |
 
 Alignment is compared only between siblings within `alignMaxDistPx` (64), or that share a grid row or column. Two unrelated elements that happen to line up do not count.
 

@@ -25,6 +25,7 @@ export const AUDIT_KINDS = Object.freeze([
   'FORBIDDEN_TEXT',
   'TEXT_OCCLUDED',
   'BROKEN_WORD',
+  'SECTION_COLLAPSE',
 ]);
 
 const MAX_DEPTH = 64;
@@ -72,7 +73,7 @@ export function isRuleEnabled(kind, rulesOption) {
 }
 
 /** Rules that report a likely problem rather than a certain one. All others are errors by default. */
-const WARNING_BY_DEFAULT = new Set(['BROKEN_WORD']);
+const WARNING_BY_DEFAULT = new Set(['BROKEN_WORD', 'SECTION_COLLAPSE']);
 
 /** Severity of a rule's findings: the caller's choice in `rules`, or else the rule's default. */
 export function severityOf(kind, rulesOption) {
@@ -850,6 +851,21 @@ export function audit(snapshots, options = {}) {
           nodeId: n.id,
           message: `The word "${word}" in ${n.id} is split over ${lines} lines`,
           metrics: { word, lines, widthPx: roundPx(n.rect?.w ?? 0) },
+        });
+      }
+    }
+
+    // 11. SECTION_COLLAPSE
+    if (isRuleEnabled('SECTION_COLLAPSE', opts.rules)) {
+      for (const n of snapshot.nodes || []) {
+        if (!n.isCollapsed || isNodeIgnored(n, ignoreSet, checkOpts.ignoreSelectors)) continue;
+        findings.push({
+          kind: 'SECTION_COLLAPSE',
+          severity: severityOf('SECTION_COLLAPSE', opts.rules),
+          viewportId: vpId,
+          nodeId: n.id,
+          message: `${n.id} has no height, so its content is missing`,
+          metrics: { widthPx: roundPx(n.rect?.w ?? 0) },
         });
       }
     }

@@ -187,6 +187,9 @@ pub struct SpatialNode {
     pub occluded_by: Option<Occlusion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broken_word: Option<BrokenWord>,
+    /// A section without height because its content is missing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_collapsed: bool,
     #[serde(default)]
     pub peer_group: Option<String>,
     #[serde(default)]
@@ -230,6 +233,7 @@ impl Default for SpatialNode {
             is_transformed: false,
             occluded_by: None,
             broken_word: None,
+            is_collapsed: false,
             peer_group: None,
             grid_row: None,
             grid_col: None,
@@ -317,6 +321,7 @@ pub enum FindingKind {
     ForbiddenText,
     TextOccluded,
     BrokenWord,
+    SectionCollapse,
 }
 
 impl FindingKind {
@@ -336,6 +341,7 @@ impl FindingKind {
             Self::ForbiddenText => "FORBIDDEN_TEXT",
             Self::TextOccluded => "TEXT_OCCLUDED",
             Self::BrokenWord => "BROKEN_WORD",
+            Self::SectionCollapse => "SECTION_COLLAPSE",
         }
     }
 
@@ -343,7 +349,7 @@ impl FindingKind {
     pub const fn default_severity(self) -> Severity {
         match self {
             // These report a likely problem rather than a certain one.
-            Self::BrokenWord => Severity::Warn,
+            Self::BrokenWord | Self::SectionCollapse => Severity::Warn,
             _ => Severity::Error,
         }
     }

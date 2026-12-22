@@ -55,6 +55,7 @@ function randomSnapshot({ int, pick, chance }) {
       ...(chance(0.1) ? { isTransformed: true } : {}),
       ...(chance(0.25) ? { occludedBy: { id: `n${int(count)}`, coveredPx: pick([4, 8, 30]), textPx: 90 } } : {}),
       ...(chance(0.1) ? { brokenWord: { word: pick(['Extra', 'Größe "x"']), lines: 2 + int(3) } } : {}),
+      ...(chance(0.15) ? { isCollapsed: true } : {}),
       peerGroup: chance(0.4) ? pick(['g1', 'g2']) : null,
       gridRow: pick([null, 1, 2]),
       gridCol: pick([null, 1, 2]),

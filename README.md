@@ -69,7 +69,7 @@ Stateflow plans the shortest run that uses every transition, repeats it at each 
 
 | | Examples |
 |---|---|
-| **Layout, in one state** | Horizontal overflow, overlapping elements, clipped content, clipped menus and dialogs, crushed grid rows, uneven cards, tiny tap targets, leaked `{{template}}` text |
+| **Layout, in one state** | Horizontal overflow, overlapping elements, clipped content, clipped menus and dialogs, text hidden behind other elements, broken words, empty sections, crushed grid rows, uneven cards, tiny tap targets, leaked `{{template}}` text |
 | **Layout, between states** | Gaps that collapse, elements that lose alignment, new overlap or overflow after an action |
 | **Behaviour** (Stateflow) | Expected text or controls missing, forbidden text visible, actions that cannot be performed |
 

@@ -43,6 +43,8 @@ export interface SpatialNode {
   occludedBy?: { id: string; coveredPx: number; textPx: number };
   /** The first word in this element's text that is split over several lines. */
   brokenWord?: { word: string; lines: number };
+  /** A section without height because its content is missing. */
+  isCollapsed?: boolean;
   peerGroup: string | null;
   gridRow: number | null;
   gridCol: number | null;
@@ -70,7 +72,8 @@ export type AuditFindingKind =
   | 'TARGET_TOO_SMALL'
   | 'FORBIDDEN_TEXT'
   | 'TEXT_OCCLUDED'
-  | 'BROKEN_WORD';
+  | 'BROKEN_WORD'
+  | 'SECTION_COLLAPSE';
 
 export type DiffFindingKind =
   | 'OVERLAP'
@@ -79,7 +82,8 @@ export type DiffFindingKind =
   | 'CONTAINER_CLIP'
   | 'GRID_ROW_CRUSH'
   | 'PEER_ASYMMETRY'
-  | 'BREAKPOINT_OVERFLOW';
+  | 'BREAKPOINT_OVERFLOW'
+  | 'SECTION_COLLAPSE';
 
 export type FindingKind = AuditFindingKind | DiffFindingKind;
 
