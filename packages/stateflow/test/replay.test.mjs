@@ -60,7 +60,7 @@ describe('Stateflow recordings replay to the live verdict', () => {
   for (const [name, source, screens, expected] of CASES) {
     it(name, async (t) => {
       const recordDir = path.join(tmpRoot, name.replace(/\W+/g, '-'));
-      const live = await runStateflow(source, screenDriver(...screens), { recordDir });
+      const live = await runStateflow(source, screenDriver(...screens), { recordDir, assertTimeoutMs: 0 });
       assert.equal(live.ok, expected, 'live');
       assert.equal(replayRecording(recordDir).ok, expected, 'JS replay');
       if (!fs.existsSync(RUST_BIN)) return t.diagnostic('Rust binary not built; JS replay only');
@@ -71,7 +71,7 @@ describe('Stateflow recordings replay to the live verdict', () => {
 
   it('shows recorded semantic failures in every replay output', async () => {
     const recordDir = path.join(tmpRoot, 'reporters');
-    await runStateflow(spec('', '  see "Missing"\n'), screenDriver(secret), { recordDir });
+    await runStateflow(spec('', '  see "Missing"\n'), screenDriver(secret), { recordDir, assertTimeoutMs: 0 });
     const result = replayRecording(recordDir);
     assert.equal(result.totalFailures, 1);
     assert.match(formatJunitXml(result), /failures="1"[\s\S]*SEMANTIC_MISSING/);

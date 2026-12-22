@@ -162,13 +162,37 @@ describe('Stateflow Live Chromium E2E — Real .ui Specs Against Served HTML App
       assert.equal(loads, 2, 'one load per run');
 
       const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-isolate-'));
-      const kept = await runStateflow(spec, createWebDriver({ page: await browser.newPage() }), { screenshotDir: shots });
+      const kept = await runStateflow(spec, createWebDriver({ page: await browser.newPage() }), { screenshotDir: shots, assertTimeoutMs: 0 });
       assert.equal(kept.ok, false, 'an injected page keeps its session by default');
       fs.rmSync(shots, { recursive: true, force: true });
       const isolated = await runStateflow(spec, createWebDriver({ page: await browser.newPage(), isolate: true }));
       assert.equal(isolated.ok, true);
     } finally {
       await browser.close();
+      await new Promise((resolve) => app.close(resolve));
+    }
+  });
+
+  it('waits for async text and finite animations, and still fails when text never appears', async () => {
+    const app = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<style>
+          #panel { position: fixed; left: 0; top: 0; width: 200px; height: 100px; transform: translateX(-300px); transition: transform .4s }
+          #panel.open { transform: none }
+          #spin { width: 20px; height: 20px; animation: spin 1s linear infinite } @keyframes spin { to { rotate: 1turn } }
+        </style>
+        <main style="margin-left: 300px"><button onclick="setTimeout(() => { note.textContent = 'Saved' }, 150)">Save</button>
+        <button onclick="panel.classList.add('open')">Open</button><p id=note></p><div id=spin></div></main>
+        <div id=panel role=dialog aria-label=Panel>Panel</div>`);
+    });
+    await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+    const spec = (assertion) => `app T @ 1280\nbase "http://127.0.0.1:${app.address().port}"\nstate Home (open "/"):\n  layout: none\n  see button "Save"\n  -> click "Save" => Saved\nstate Saved:\n  layout: none\n  see ${assertion}\n  -> click "Open" => Opened\nstate Opened:\n  see dialog "Panel"\n`;
+    try {
+      const result = await runStateflow(spec('"Saved"'), createWebDriver());
+      assert.equal(result.ok, true, JSON.stringify(result.runs.flatMap((r) => r.steps.filter((s) => !s.ok))));
+      const missing = await runStateflow(spec('"Never"'), createWebDriver(), { assertTimeoutMs: 300, screenshotDir: fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-wait-')) });
+      assert.equal(missing.totalSemanticFailures, 1);
+    } finally {
       await new Promise((resolve) => app.close(resolve));
     }
   });

@@ -57,6 +57,7 @@ export const STATEFLOW_MCP_TOOLS = [
         flowName: { type: 'string', description: 'Flow name when strategy=explicit' },
         fuzzSteps: { type: 'number', description: 'Number of random steps when strategy=fuzz' },
         actionTimeoutMs: { type: 'number', description: 'How long to wait for each action target (default: 10000)' },
+          assertTimeoutMs: { type: 'number', description: 'How long `see` / `not see` may take to become true (default: 3000)' },
           seed: { type: 'number', description: 'Deterministic PRNG seed for fuzz mode' },
         screenshots: { type: 'boolean', description: 'Capture screenshots on every state (default: failure & opt-in only)' },
         screenshotDir: { type: 'string', description: 'Directory for captured screenshots' },
@@ -139,6 +140,7 @@ export function createStateflowMcpHandler(options = {}) {
           screenshots: Boolean(args?.screenshots),
           screenshotDir: args?.screenshotDir,
           recordDir: args?.recordDir,
+          assertTimeoutMs: args?.assertTimeoutMs,
         });
         return { content: [{ type: 'text', text: formatStateflowCompact(result) }], isError: false };
       }

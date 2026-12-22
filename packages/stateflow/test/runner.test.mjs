@@ -247,6 +247,7 @@ describe('Stateflow Dual Fast Oracle Runner & Capability-Tiered AppDriver', () =
     const driver = createMockDriver({ platform: 'web', bugInState: 'DetailsOpen-missing-text' });
     const result = await runStateflow(SPEC, driver, {
       strategy: 'all-paths',
+      assertTimeoutMs: 0,
       hooks: { seedCart: () => {} },
     });
 

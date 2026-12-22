@@ -97,6 +97,8 @@ export function runStateflow(
     screenshots?: boolean;
     screenshotDir?: string;
     recordDir?: string;
+    /** How long `see` / `not see` may take to become true (default 3000). */
+    assertTimeoutMs?: number;
     hooks?: Record<string, Function>;
   },
 ): Promise<{

@@ -118,7 +118,7 @@ Exit codes for both CLIs: `0` pass, `1` findings or failures, `2` usage error. U
 
 | Command | Flags |
 |---|---|
-| `run <spec.ui>` | `--strategy smart\|all-paths\|explicit\|fuzz` `--flow <name>` `--fuzz <N>` `--seed <S>` `--expand-aliases` `--base-url <url>` `--cdp <url>` `--hooks <file.mjs>` `--action-timeout <ms>` `--screenshots` `--screenshot-dir <dir>` `--record <dir>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
+| `run <spec.ui>` | `--strategy smart\|all-paths\|explicit\|fuzz` `--flow <name>` `--fuzz <N>` `--seed <S>` `--expand-aliases` `--base-url <url>` `--cdp <url>` `--hooks <file.mjs>` `--action-timeout <ms>` `--assert-timeout <ms>` `--screenshots` `--screenshot-dir <dir>` `--record <dir>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `graph <spec.ui>` | `--mermaid \| --ir \| --plan` `--strategy <name>` `--expand-aliases` |
 | `validate <spec.ui>` | `--json` |
 | `replay <dir>` | `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |

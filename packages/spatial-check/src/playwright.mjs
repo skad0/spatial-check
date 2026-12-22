@@ -30,10 +30,29 @@ function normalizeViewports(viewports, defaultHeight) {
   });
 }
 
-async function settleLayout(page) {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+const SETTLE_LIMIT_MS = 2000;
+
+/**
+ * Wait until the layout stops moving: two frames, web fonts, and every CSS transition or animation
+ * that ends (at most 2 s). Looping animations are not waited for.
+ */
+export async function settleLayout(page) {
+  await page.evaluate(async (limitMs) => {
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const deadline = new Promise((resolve) => setTimeout(resolve, limitMs, 'timeout'));
+    const isEnding = (a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime);
+    await nextFrame();
+    if (document.fonts?.status === 'loading') await Promise.race([document.fonts.ready, deadline]);
+    // Loop: finishing one animation can start the next.
+    for (;;) {
+      const running = (document.getAnimations?.() || []).filter(isEnding);
+      if (running.length === 0) break;
+      const finished = Promise.allSettled(running.map((a) => a.finished));
+      if ((await Promise.race([finished, deadline])) === 'timeout') break;
+      await nextFrame();
+    }
+    await nextFrame();
+  }, SETTLE_LIMIT_MS);
 }
 
 /**

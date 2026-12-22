@@ -508,7 +508,7 @@ describe('@spatial-check/stateflow SARIF 2.1.0 Reporter (--sarif)', () => {
       async screenshot(p) { return p; },
     };
 
-    const runResult = await runStateflow(ir, driver, { strategy: 'smart' });
+    const runResult = await runStateflow(ir, driver, { strategy: 'smart', assertTimeoutMs: 0 });
     assert.equal(runResult.ok, false);
 
     const sarif1 = JSON.parse(formatStateflowSarif(runResult, { ir, specPath: 'specs/checkout.ui' }));

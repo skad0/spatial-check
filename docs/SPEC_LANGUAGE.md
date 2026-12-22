@@ -60,7 +60,7 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 | Statement | Meaning |
 |---|---|
 | `entry: use <Setup>` or `entry: <actions>` | Runs on reset into this entry state. Shorthand: `state Idle (open "/"):`. The web driver starts every run without cookies or storage when it launches the browser itself; an injected `page` keeps its session unless `isolate: true`. |
-| `see <targets>` / `not see <targets>` | Semantic/ARIA visibility assertions (comma-separated). |
+| `see <targets>` / `not see <targets>` | Semantic/ARIA visibility assertions (comma-separated). Re-checked until they hold or `--assert-timeout` (default 3 s) passes. |
 | `keep: <rules>` | Transition `diff()` rules checked against the previous state. |
 | `capture screenshot ["label"]` | Opt-in PNG capture (otherwise screenshots are taken **only on failure** or `--screenshots`). |
 | `layout:` / `tap >=` / `forbid` | Per-state invariant overrides. |

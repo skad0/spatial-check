@@ -50,6 +50,19 @@ function resolveUrl(baseUrl, url) {
   return baseUrl.replace(/\/+$/, '') + '/' + url.replace(/^\/+/, '');
 }
 
+const DEFAULT_ASSERT_TIMEOUT_MS = 3000;
+const ASSERT_POLL_MS = 100;
+
+/** Re-check `see` / `not see` until they hold or time runs out, since UIs update asynchronously. */
+async function awaitAssertions(driver, assertions, timeoutMs) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const result = evaluateSemanticAssertions(assertions, await driver.observeSemantics());
+    if (result.ok || performance.now() >= deadline) return result;
+    await new Promise((resolve) => setTimeout(resolve, ASSERT_POLL_MS));
+  }
+}
+
 /** A missing hook is a setup mistake, not an app failure, so it is reported before anything runs. */
 function assertHooksExist(ir, hooks) {
   const sequences = [
@@ -153,8 +166,11 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   }
 
   async function verifyCurrentState(stateDef, viaTransition) {
-    const semNodes = await driver.observeSemantics();
-    const semanticResult = evaluateSemanticAssertions(stateDef.assertions, semNodes);
+    const semanticResult = await awaitAssertions(
+      driver,
+      stateDef.assertions,
+      options.assertTimeoutMs ?? DEFAULT_ASSERT_TIMEOUT_MS,
+    );
     const snapshots = await driver.observeGeometry(viewports);
     const { auditOpts, skippedRules: skippedAuditRules } = buildAuditOptionsForState(ir, stateDef, capabilities);
     const keep = filterDiffRulesByCapabilities(stateDef.diffRules, capabilities);

@@ -1,7 +1,7 @@
 // Web & Electron/Tauri AppDriver (tier2-full-layout) built on Playwright + CDP.
 // Supports managed headless Chromium, injected Playwright Page, or Electron/Tauri connectOverCDP.
 
-import { capture, launchChromium, loadPlaywright } from '@spatial-check/core/playwright';
+import { capture, launchChromium, loadPlaywright, settleLayout } from '@spatial-check/core/playwright';
 import { TIER2_AUDIT_RULES } from '@spatial-check/stateflow/driver';
 
 /**
@@ -144,12 +144,6 @@ export function captureSemanticTree() {
   page.text = clean(walk(document.body, window, page.id, false).text);
   page.name = page.text;
   return out;
-}
-
-async function settleLayout(page) {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
 }
 
 async function firstVisibleLocator(candidates) {

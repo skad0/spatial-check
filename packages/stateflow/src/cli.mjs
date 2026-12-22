@@ -18,7 +18,7 @@ import { formatStateflowSarif } from './sarif.mjs';
 const USAGE = `stateflow — Declarative .ui state-based testing & visual verification
 
 Usage:
-  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--action-timeout <ms>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
+  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--action-timeout <ms>] [--assert-timeout <ms>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
   stateflow graph <spec.ui> [--mermaid|--ir|--plan] [--strategy smart|all-paths|explicit|fuzz] [--expand-aliases]
   stateflow validate <spec.ui> [--json]
   stateflow replay <dir> [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
@@ -37,6 +37,7 @@ const COMMAND_FLAGS = {
     cdp: 'text',
     hooks: 'file',
     'action-timeout': 'number',
+    'assert-timeout': 'integer',
     screenshots: 'bool',
     'screenshot-dir': 'file',
     record: 'file',
@@ -202,6 +203,7 @@ export async function runStateflowCli(argv, io = {}) {
       screenshotDir: typeof flags['screenshot-dir'] === 'string' ? flags['screenshot-dir'] : undefined,
       recordDir: typeof flags.record === 'string' ? flags.record : undefined,
       hooks,
+      assertTimeoutMs: flags['assert-timeout'] ? Number(flags['assert-timeout']) : undefined,
     });
 
     if (flags.html) {
