@@ -206,6 +206,12 @@ export async function resolveSemanticLocator(page, target, verb) {
   return typeof page.getByText === 'function' ? page.getByText(text).first() : page.locator(text).first();
 }
 
+/**
+ * @param options.page Drive this Playwright page. Its session (cookies, storage) is kept between runs
+ *   unless `isolate: true`.
+ * @param options.isolate Start every run without cookies or storage. Default: true for a browser this
+ *   driver launches, false for an injected page or a CDP connection.
+ */
 export function createWebDriver(options = {}) {
   const injectedPage = options.page || null;
   const cdpUrl = options.cdpUrl || null;
@@ -219,6 +225,7 @@ export function createWebDriver(options = {}) {
   let browser = null;
   let page = injectedPage;
   let ownsBrowser = false;
+  let isFreshPage = false;
 
   const capabilities = {
     platform: options.platform || (cdpUrl ? 'electron' : 'web'),
@@ -228,6 +235,37 @@ export function createWebDriver(options = {}) {
     geometryTier: 'tier2-full-layout',
     supportedAuditRules: [...TIER2_AUDIT_RULES],
   };
+
+  /** `browser.newPage()` creates its own context, so the page shares no cookies or storage. */
+  async function openFreshPage() {
+    isFreshPage = true;
+    return browser.newPage({ viewport: { width: 1280, height: defaultHeight } });
+  }
+
+  async function clearSession(p) {
+    await p.context().clearCookies();
+    const origin = new URL(p.url()).origin;
+    if (origin === 'null') return; // about:blank has no storage
+    const cdp = await p.context().newCDPSession(p);
+    try {
+      await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+    } finally {
+      await cdp.detach();
+    }
+    // sessionStorage belongs to the tab, which CDP does not clear.
+    await p.evaluate(() => sessionStorage.clear());
+  }
+
+  async function isolateRun() {
+    if (ownsBrowser && options.isolate !== false) {
+      if (isFreshPage) return;
+      const previous = page;
+      page = await openFreshPage();
+      await previous.close();
+    } else if (!ownsBrowser && options.isolate === true) {
+      await clearSession(page);
+    }
+  }
 
   async function ensurePage() {
     if (page && (!page.isClosed || !page.isClosed())) return page;
@@ -247,7 +285,7 @@ export function createWebDriver(options = {}) {
     browser = await launch(options.launchOptions || {});
     ownsBrowser = true;
     try {
-      page = await browser.newPage({ viewport: { width: 1280, height: defaultHeight } });
+      page = await openFreshPage();
     } catch (err) {
       await browser.close().catch(() => {});
       browser = null;
@@ -259,6 +297,11 @@ export function createWebDriver(options = {}) {
 
   return {
     capabilities,
+
+    /** The live Playwright page, for hooks that seed storage or stub routes. Changes between isolated runs. */
+    get page() {
+      return page;
+    },
 
     async start() {
       await ensurePage();
@@ -275,7 +318,10 @@ export function createWebDriver(options = {}) {
     },
 
     async reset(entryUrl) {
-      const p = await ensurePage();
+      await ensurePage();
+      await isolateRun();
+      isFreshPage = false;
+      const p = page;
       if (entryUrl) {
         await p.goto(entryUrl, { waitUntil: 'load', timeout: 20000 });
         await settleLayout(p);

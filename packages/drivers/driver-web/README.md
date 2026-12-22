@@ -64,6 +64,8 @@ const result = await runStateflow(parseStateflowFile('tests/ui/app.ui'), driver)
 | `page` | `null` | Existing Playwright `Page` to reuse (driver will not close it) |
 | `cdpUrl` | `null` | Connect to a running Chromium/Electron/Tauri app via `connectOverCDP` |
 | `platform` | `'web'` / `'electron'` | Capability platform tag (defaults to `'electron'` when `cdpUrl` is set) |
+| `isolate` | owned browser: `true`, else `false` | Start every run without cookies or storage. An injected `page` keeps its session (e.g. auth) unless set to `true` |
+| `actionTimeoutMs` | `10000` | How long an action waits for its target before failing with `ACTION_FAILED` |
 | `height` | `900` | Default viewport height in CSS pixels |
 | `rootSelector` | `undefined` | Optional CSS selector limiting DOM geometry probe scope |
 | `ignoreSelectors` | `undefined` | CSS selectors excluded from overlap/clip checks |

@@ -77,16 +77,12 @@ async function attemptSteps(steps, line, runStep) {
   return null;
 }
 
-async function executeActionStep(step, ir, driver, capabilities, hooks, context) {
-  if (step.kind === 'use') {
-    const setupSteps = ir.setups?.[step.setup];
-    if (!setupSteps) throw new Error(`Undefined setup "${step.setup}"`);
-    for (const sub of setupSteps) {
-      await executeActionStep(sub, ir, driver, capabilities, hooks, context);
-    }
-    return;
-  }
+/** Inline `use Setup` references (cycles are rejected by validation). */
+function expandSetups(steps, ir) {
+  return (steps || []).flatMap((step) => (step.kind === 'use' ? expandSetups(ir.setups[step.setup], ir) : [step]));
+}
 
+async function executeActionStep(step, ir, driver, capabilities, hooks, context) {
   if (step.kind === 'hook') {
     await hooks[step.hook](step.args || {}, { driver, ir, ...context });
     return;
@@ -116,7 +112,8 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   if (!entryState) throw new Error(`Unknown entry state "${run.entryState}"`);
 
   // Find initial open url if present in entry steps
-  const firstOpen = (entryState.entry || []).find((s) => s.kind === 'action' && s.verbs?.includes('open'));
+  const entrySteps = expandSetups(entryState.entry, ir);
+  const firstOpen = entrySteps.find((s) => s.kind === 'action' && s.verbs?.includes('open'));
   const resetUrl = firstOpen ? resolveUrl(ir.baseUrl, firstOpen.url) : ir.baseUrl || undefined;
 
   const stepResults = [];
@@ -201,7 +198,10 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   }
 
   const resetStep = { label: `open ${resetUrl || 'app'}`, run: () => driver.reset(resetUrl) };
-  const entryError = await attemptSteps([resetStep, ...(entryState.entry || [])], entryState.line, (step) =>
+  // `reset` already opened the page, so an `open` that comes first would only load it again. One that
+  // follows a hook still runs: the hook may have seeded data the page reads on load.
+  const remainingEntrySteps = entrySteps[0] === firstOpen ? entrySteps.slice(1) : entrySteps;
+  const entryError = await attemptSteps([resetStep, ...remainingEntrySteps], entryState.line, (step) =>
     step === resetStep
       ? step.run()
       : executeActionStep(step, ir, driver, capabilities, hooks, { run: run.name, state: entryState.name }),
@@ -211,7 +211,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
 
   for (const tr of entryError ? [] : run.transitions || []) {
     if (!runOk && options.stopOnFirstFailure) break;
-    const error = await attemptSteps(tr.steps, tr.line, (step) =>
+    const error = await attemptSteps(expandSetups(tr.steps, ir), tr.line, (step) =>
       executeActionStep(step, ir, driver, capabilities, hooks, {
         run: run.name,
         from: tr.from,

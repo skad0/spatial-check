@@ -132,7 +132,7 @@ Exit codes for both CLIs: `0` pass, `1` findings or failures, `2` usage error. U
 | `@spatial-check/core/playwright` | `capture(page, opts)`, `auditPage(page, opts)`, `runJourney(page, opts)`, `spatialMatchers`, `launchChromium` |
 | `@spatial-check/core/wasm` | `loadWasmEngine({ wasmPath?, fallbackToJs? })` |
 | `@spatial-check/stateflow` | `parseStateflow`, `parseStateflowFile`, `validateStateGraph`, `exportMermaid`, `planExecution` (`planSmart`, `planAllPaths`, `planExplicit`, `planFuzz`, `shrinkTrace`), `runStateflow`, `formatStateflowReport`, `formatStateflowCompact`, `formatStateflowHtmlReport`, `formatStateflowJunitXml`, `formatStateflowSarif` |
-| `@spatial-check/driver-web` | `createWebDriver({ page?, cdpUrl?, height?, actionTimeoutMs?, rootSelector?, ignoreSelectors? })`, `captureSemanticTree` |
+| `@spatial-check/driver-web` | `createWebDriver({ page?, cdpUrl?, height?, isolate?, actionTimeoutMs?, rootSelector?, ignoreSelectors? })`, `captureSemanticTree` |
 | `@spatial-check/driver-android` | `createAndroidDriver({ packageName, serial?, tier2HookUrl?, fetchHook? })`, `androidXmlToSpatial` |
 | `@spatial-check/driver-ios` | `createIosDriver({ bundleId, wdaUrl?, udid?, swiftHookUrl? })`, `iosTreeToSpatial` |
 | `@spatial-check/driver-desktop` | `createDesktopDriver({ platform, appName, bridgeBin \| execBridge })`, `macosAxToSpatial`, `windowsUiaToSpatial` |

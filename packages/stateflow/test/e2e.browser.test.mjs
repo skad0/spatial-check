@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { replayRecording } from '@spatial-check/core';
+import { launchChromium } from '@spatial-check/core/playwright';
 import { createWebDriver } from '@spatial-check/driver-web';
 import { parseStateflowFile, runStateflow, runStateflowCli } from '../src/index.mjs';
 
@@ -138,6 +139,37 @@ describe('Stateflow Live Chromium E2E — Real .ui Specs Against Served HTML App
       assert.equal(result.stats.coveredTransitions, result.stats.reachableTransitions);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates storage between runs of an owned browser, keeps an injected session, and loads each entry page once', async () => {
+    let loads = 0;
+    const app = http.createServer((req, res) => {
+      if (req.url === '/') loads++;
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'seen=1' });
+      res.end(`<h1 id=h></h1><button onclick="localStorage.done = sessionStorage.done = 1; h.textContent = 'Done'">Finish</button>
+        <button onclick="h.textContent = 'Other'">Skip</button>
+        <script>h.textContent = localStorage.done || sessionStorage.done ? 'Done' : 'Start'</script>`);
+    });
+    await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+    // Two terminal states force two runs from Home.
+    const spec = `app T @ 1280\nbase "http://127.0.0.1:${app.address().port}"\nstate Home (open "/"):\n  see heading "Start"\n  -> click "Finish" => A\n  -> click "Skip" => B\nstate A:\n  see heading "Done"\nstate B:\n  see heading "Other"\n`;
+    const browser = await launchChromium();
+    try {
+      const owned = await runStateflow(spec, createWebDriver());
+      assert.equal(owned.ok, true, 'storage from run 1 must not reach run 2');
+      assert.equal(owned.runs.length, 2);
+      assert.equal(loads, 2, 'one load per run');
+
+      const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-isolate-'));
+      const kept = await runStateflow(spec, createWebDriver({ page: await browser.newPage() }), { screenshotDir: shots });
+      assert.equal(kept.ok, false, 'an injected page keeps its session by default');
+      fs.rmSync(shots, { recursive: true, force: true });
+      const isolated = await runStateflow(spec, createWebDriver({ page: await browser.newPage(), isolate: true }));
+      assert.equal(isolated.ok, true);
+    } finally {
+      await browser.close();
+      await new Promise((resolve) => app.close(resolve));
     }
   });
 });
