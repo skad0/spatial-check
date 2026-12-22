@@ -11,7 +11,7 @@ use std::slice;
 
 use serde::Deserialize;
 
-use crate::{AuditOptions, DiffOptions, SpatialSnapshot, audit, diff};
+use crate::{AuditOptions, DiffOptions, SpatialSnapshot, audit, diff, validate_forbidden_text};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,7 +75,9 @@ fn read_utf8<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
 #[unsafe(no_mangle)]
 pub extern "C" fn audit_json(ptr: *const u8, len: usize) -> u64 {
     let out = match read_utf8(ptr, len).and_then(|s| {
-        serde_json::from_str::<AuditReq>(s).map_err(|e| format!("invalid audit JSON: {e}"))
+        let req = serde_json::from_str::<AuditReq>(s).map_err(|e| format!("invalid audit JSON: {e}"))?;
+        validate_forbidden_text(&req.options)?;
+        Ok(req)
     }) {
         Ok(req) => {
             let report = audit(&req.snapshots, &req.options);

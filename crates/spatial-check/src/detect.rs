@@ -1,0 +1,387 @@
+//! Geometry detectors shared by [`crate::audit`] and [`crate::diff`].
+//!
+//! Each detector mirrors its namesake in `packages/spatial-check/src/audit.mjs`; the randomized
+//! parity suite asserts both engines return byte-identical reports. Change them together.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::model::{SpatialNode, SpatialSnapshot, round2};
+
+const MAX_ANCESTOR_DEPTH: usize = 64;
+
+/// Thresholds and ignore lists common to audit and diff options.
+pub(crate) struct Limits<'a> {
+    pub tolerance_px: f64,
+    pub overlap_floor_px: f64,
+    pub clip_tol_px: f64,
+    pub noise_floor_px: f64,
+    pub peer_asymmetry_px: f64,
+    pub ignore_ids: &'a [String],
+    pub ignore_selectors: &'a [String],
+}
+
+impl Limits<'_> {
+    pub fn ignores(&self, node: &SpatialNode) -> bool {
+        self.ignore_ids.contains(&node.id) || node.is_ignored(self.ignore_selectors)
+    }
+}
+
+pub(crate) struct OverlapHit<'a> {
+    pub a: &'a SpatialNode,
+    pub b: &'a SpatialNode,
+    pub x: f64,
+    pub y: f64,
+    pub area: f64,
+}
+
+pub(crate) struct OverflowHit<'a> {
+    pub node: &'a SpatialNode,
+    pub right: f64,
+    pub left: f64,
+    pub node_right: f64,
+    pub node_left: f64,
+}
+
+pub(crate) struct PopoverHit<'a> {
+    pub node: &'a SpatialNode,
+    pub ancestor: Option<&'a SpatialNode>,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+pub(crate) struct ClipHit<'a> {
+    pub node: &'a SpatialNode,
+    pub child: Option<&'a SpatialNode>,
+    pub x: f64,
+    pub y: f64,
+    pub reason: &'static str,
+}
+
+pub(crate) struct CrushHit<'a> {
+    pub node: &'a SpatialNode,
+    pub track: f64,
+    pub actual: f64,
+    pub scroll: f64,
+    pub excess: f64,
+}
+
+pub(crate) struct AsymmetryHit<'a> {
+    pub group: &'a str,
+    pub max: &'a SpatialNode,
+    pub min: &'a SpatialNode,
+    pub max_height: f64,
+    pub min_height: f64,
+    pub delta: f64,
+}
+
+fn has_area(node: &SpatialNode) -> bool {
+    node.rect.w > 0.0 && node.rect.h > 0.0
+}
+
+/// Group nodes by key while preserving first-seen order.
+fn group_by<'a, K: std::hash::Hash + Eq>(
+    nodes: impl Iterator<Item = (K, &'a SpatialNode)>,
+) -> Vec<Vec<&'a SpatialNode>> {
+    let mut index: HashMap<K, usize> = HashMap::new();
+    let mut groups: Vec<Vec<&SpatialNode>> = Vec::new();
+    for (key, node) in nodes {
+        let slot = *index.entry(key).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[slot].push(node);
+    }
+    groups
+}
+
+fn index_by_id(snapshot: &SpatialSnapshot) -> HashMap<&str, &SpatialNode> {
+    snapshot.nodes.iter().map(|n| (n.id.as_str(), n)).collect()
+}
+
+fn ancestors<'a>(
+    node: &SpatialNode,
+    by_id: &HashMap<&'a str, &'a SpatialNode>,
+) -> impl Iterator<Item = &'a SpatialNode> {
+    let mut next = node.parent_id.as_deref().and_then(|p| by_id.get(p).copied());
+    std::iter::from_fn(move || {
+        let current = next?;
+        next = current.parent_id.as_deref().and_then(|p| by_id.get(p).copied());
+        Some(current)
+    })
+    .take(MAX_ANCESTOR_DEPTH)
+}
+
+pub(crate) fn sibling_overlaps<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> Vec<OverlapHit<'a>> {
+    let candidates = snapshot.nodes.iter().filter_map(|n| {
+        let skip = limits.ignores(n)
+            || n.is_floating
+            || n.is_popover
+            || (!n.is_leaf && n.display == "inline")
+            || !has_area(n);
+        let parent = n.parent_id.as_deref().filter(|p| !p.is_empty())?;
+        (!skip).then_some((parent, n))
+    });
+
+    let floor = limits.overlap_floor_px;
+    let mut hits = Vec::new();
+    for mut siblings in group_by(candidates) {
+        siblings.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x).then_with(|| a.id.cmp(&b.id)));
+        for (i, &a) in siblings.iter().enumerate() {
+            for &b in &siblings[i + 1..] {
+                if b.rect.x >= a.rect.right() - floor {
+                    break;
+                }
+                let (x, y) = a.rect.overlap_xy(b.rect);
+                if x > floor && y > floor {
+                    let (a, b) = if a.id <= b.id { (a, b) } else { (b, a) };
+                    hits.push(OverlapHit {
+                        a,
+                        b,
+                        x: round2(x),
+                        y: round2(y),
+                        area: round2(x * y),
+                    });
+                }
+            }
+        }
+    }
+    hits
+}
+
+pub(crate) fn horizontal_overflows<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> Vec<OverflowHit<'a>> {
+    let viewport = snapshot.viewport_width_px;
+    if viewport <= 0.0 {
+        return Vec::new();
+    }
+    let by_id = index_by_id(snapshot);
+    let mut hits = Vec::new();
+    for node in &snapshot.nodes {
+        if limits.ignores(node) || node.is_popover || !has_area(node) {
+            continue;
+        }
+        if ancestors(node, &by_id).any(|a| a.clips_x() || a.scrolls_x()) {
+            continue;
+        }
+        let right = node.rect.right() - viewport;
+        let left = -node.rect.x;
+        if right > limits.tolerance_px || left > limits.tolerance_px {
+            hits.push(OverflowHit {
+                node,
+                right: round2(right.max(0.0)),
+                left: round2(left.max(0.0)),
+                node_right: round2(node.rect.right()),
+                node_left: round2(node.rect.x),
+            });
+        }
+    }
+    hits
+}
+
+/// Returns popover clips plus the ids of ancestors that caused them.
+pub(crate) fn popover_clips<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> (Vec<PopoverHit<'a>>, HashSet<&'a str>) {
+    let by_id = index_by_id(snapshot);
+    let tol = limits.clip_tol_px;
+    let mut hits = Vec::new();
+    let mut clipping_ancestors = HashSet::new();
+
+    for node in &snapshot.nodes {
+        if limits.ignores(node) || !node.is_popover || !has_area(node) {
+            continue;
+        }
+        let r = node.rect;
+        for ancestor in ancestors(node, &by_id).filter(|a| has_area(a)) {
+            let c = ancestor.rect;
+            let on = |clips: bool, amount: f64| if clips { amount.max(0.0) } else { 0.0 };
+            let left = on(ancestor.clips_x(), c.x - r.x);
+            let right = on(ancestor.clips_x(), r.right() - c.right());
+            let top = on(ancestor.clips_y(), c.y - r.y);
+            let bottom = on(ancestor.clips_y(), r.bottom() - c.bottom());
+            if [left, right, top, bottom].iter().any(|&v| v > tol) {
+                clipping_ancestors.insert(ancestor.id.as_str());
+                hits.push(PopoverHit {
+                    node,
+                    ancestor: Some(ancestor),
+                    top: round2(top),
+                    right: round2(right),
+                    bottom: round2(bottom),
+                    left: round2(left),
+                });
+                break;
+            }
+        }
+
+        let v = node.viewport_rect.unwrap_or(r);
+        let past = |edge: f64, limit: f64| if limit > 0.0 { (edge - limit).max(0.0) } else { 0.0 };
+        let left = (-v.x).max(0.0);
+        let top = (-v.y).max(0.0);
+        let right = past(v.right(), snapshot.viewport_width_px);
+        let bottom = past(v.bottom(), snapshot.viewport_height_px);
+        if [left, right, top, bottom].iter().any(|&v| v > tol) {
+            hits.push(PopoverHit {
+                node,
+                ancestor: None,
+                top: round2(top),
+                right: round2(right),
+                bottom: round2(bottom),
+                left: round2(left),
+            });
+        }
+    }
+    (hits, clipping_ancestors)
+}
+
+pub(crate) fn container_clips<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+    popover_ancestors: &HashSet<&str>,
+) -> Vec<ClipHit<'a>> {
+    let mut children: HashMap<&str, Vec<&SpatialNode>> = HashMap::new();
+    for node in &snapshot.nodes {
+        if let Some(parent) = node.parent_id.as_deref()
+            && !limits.ignores(node)
+        {
+            children.entry(parent).or_default().push(node);
+        }
+    }
+
+    let tol = limits.clip_tol_px;
+    let mut hits = Vec::new();
+    for node in &snapshot.nodes {
+        if limits.ignores(node) || !has_area(node) || !(node.clips_x() || node.clips_y()) {
+            continue;
+        }
+        let n = node.rect;
+        let before = hits.len();
+        for &child in children.get(node.id.as_str()).into_iter().flatten() {
+            if child.is_popover || !has_area(child) {
+                continue;
+            }
+            let c = child.rect;
+            let axis = |clips: bool, start: f64, end: f64| {
+                if clips { start.max(end).max(0.0) } else { 0.0 }
+            };
+            let x = axis(node.clips_x(), n.x - c.x, c.right() - n.right());
+            let y = axis(node.clips_y(), n.y - c.y, c.bottom() - n.bottom());
+            if x > tol || y > tol {
+                hits.push(ClipHit {
+                    node,
+                    child: Some(child),
+                    x: round2(x),
+                    y: round2(y),
+                    reason: "child-overflow",
+                });
+            }
+        }
+        if hits.len() > before || popover_ancestors.contains(node.id.as_str()) {
+            continue;
+        }
+
+        let scroll = |clips: bool, content: f64, client: f64| {
+            if clips && client > 0.0 { content - client } else { 0.0 }
+        };
+        let x = scroll(node.clips_x(), node.scroll_width, node.client_width);
+        let y = scroll(node.clips_y(), node.scroll_height, node.client_height);
+        if x > tol || y > tol {
+            hits.push(ClipHit {
+                node,
+                child: None,
+                x: round2(x.max(0.0)),
+                y: round2(y.max(0.0)),
+                reason: "scroll-overflow",
+            });
+        }
+    }
+    hits
+}
+
+pub(crate) fn grid_row_crushes<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> Vec<CrushHit<'a>> {
+    snapshot
+        .nodes
+        .iter()
+        .filter(|n| !limits.ignores(n))
+        .filter_map(|node| {
+            let track = node.grid_row_track_px.filter(|&t| t > 0.0)?;
+            let actual = node.rect.h;
+            let content = if node.scrolls_y() { actual } else { node.scroll_height.max(actual) };
+            let excess = content - track;
+            (excess > limits.noise_floor_px).then(|| CrushHit {
+                node,
+                track: round2(track),
+                actual: round2(actual),
+                scroll: round2(node.scroll_height),
+                excess: round2(excess),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn peer_asymmetries<'a>(
+    snapshot: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> Vec<AsymmetryHit<'a>> {
+    let members = snapshot.nodes.iter().filter_map(|n| {
+        let group = n.peer_group.as_deref().filter(|g| !g.is_empty())?;
+        (!limits.ignores(n) && has_area(n))
+            .then_some(((n.parent_id.as_deref().unwrap_or(""), group), n))
+    });
+
+    struct Band<'a> {
+        top: f64,
+        bottom: f64,
+        items: Vec<&'a SpatialNode>,
+    }
+
+    let mut hits = Vec::new();
+    for mut peers in group_by(members) {
+        peers.sort_by(|a, b| {
+            a.rect.y.total_cmp(&b.rect.y).then_with(|| a.rect.x.total_cmp(&b.rect.x))
+        });
+        let mut bands: Vec<Band> = Vec::new();
+        for item in peers {
+            let (top, bottom) = (item.rect.y, item.rect.bottom());
+            match bands.iter_mut().find(|b| b.bottom.min(bottom) - b.top.max(top) > 0.0) {
+                Some(band) => {
+                    band.items.push(item);
+                    band.top = band.top.min(top);
+                    band.bottom = band.bottom.max(bottom);
+                }
+                None => bands.push(Band { top, bottom, items: vec![item] }),
+            }
+        }
+        for band in bands {
+            let by_height = |a: &&&SpatialNode, b: &&&SpatialNode| a.rect.h.total_cmp(&b.rect.h);
+            // Ties resolve to the lowest id on both ends.
+            let min = band.items.iter().min_by(|a, b| by_height(a, b).then_with(|| a.id.cmp(&b.id)));
+            let max = band.items.iter().max_by(|a, b| by_height(a, b).then_with(|| b.id.cmp(&a.id)));
+            let (Some(&min), Some(&max)) = (min, max) else {
+                continue;
+            };
+            let delta = max.rect.h - min.rect.h;
+            if delta > limits.peer_asymmetry_px {
+                hits.push(AsymmetryHit {
+                    group: max.peer_group.as_deref().unwrap_or(""),
+                    max,
+                    min,
+                    max_height: round2(max.rect.h),
+                    min_height: round2(min.rect.h),
+                    delta: round2(delta),
+                });
+            }
+        }
+    }
+    hits
+}

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audit as jsAudit, roundPx } from './audit.mjs';
-import { diff as jsDiff } from './diff.mjs';
+import { diff as jsDiff, normalizeDiffOptions } from './diff.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_WASM_CANDIDATES = [
@@ -25,17 +25,74 @@ function resolveWasmPath(customPath) {
   return null;
 }
 
-function serializeOptionsForWasm(options = {}) {
-  const clean = { ...options };
+const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
+
+/**
+ * Translate a JS pattern into Rust `regex` syntax. Rust rejects a bare `{` that JS reads as text,
+ * and takes flags inline. Constructs Rust lacks (lookaround, backreferences) are left as they are,
+ * so the engine rejects them instead of silently matching nothing.
+ */
+function toRustPattern(item) {
+  let source;
+  let flags = '';
+  if (item instanceof RegExp || typeof item?.pattern === 'string') {
+    source = item instanceof RegExp ? item.source : item.pattern;
+    flags = (item.flags || '').replace(/[^ims]/g, '');
+  } else {
+    source = String(item);
+    try {
+      new RegExp(source);
+    } catch {
+      return source.replace(ESCAPE_RE, '\\$&'); // JS falls back to a literal match here too
+    }
+  }
+  const body = source.replace(/\\(?:[pP]\{[^}]*\}|u\{[^}]*\}|x\{[^}]*\}|[\s\S])|\{(?!\d+(?:,\d*)?\})/g, (m) =>
+    m === '{' ? '\\{' : m,
+  );
+  return flags ? `(?${flags})${body}` : body;
+}
+
+function describePattern(item) {
+  if (item instanceof RegExp) return item.toString();
+  return typeof item?.pattern === 'string' ? new RegExp(item.pattern, item.flags || '').toString() : String(item);
+}
+
+/** Drop unset options and convert the rest to the engine's wire format. */
+function serializeOptions(options, patternSources) {
+  const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== null && v !== undefined));
   if (clean.forbiddenText) {
     const list = Array.isArray(clean.forbiddenText) ? clean.forbiddenText : [clean.forbiddenText];
-    clean.forbiddenText = list
-      .map((item) => (item instanceof RegExp ? item.source : String(item)))
-      .filter(Boolean);
+    clean.forbiddenText = list.filter(Boolean).map((item) => {
+      const pattern = toRustPattern(item);
+      patternSources?.set(pattern, describePattern(item));
+      return pattern;
+    });
   }
   if (clean.minTargetPx === true) clean.minTargetPx = 24;
   if (clean.minTargetPx === false) delete clean.minTargetPx;
+  if (clean.rules && !Array.isArray(clean.rules)) {
+    clean.rules =
+      typeof clean.rules === 'object'
+        ? Object.fromEntries(Object.entries(clean.rules).map(([kind, on]) => [kind, Boolean(on)]))
+        : {};
+  }
   return clean;
+}
+
+const DIFF_WIRE_FIELDS = [
+  'proximityMaxPx', 'perpOverlapMin', 'alignBeforeTolPx', 'alignMaxDistPx', 'noiseFloorPx', 'overlapFloorPx',
+  'gapMinBeforePx', 'minGapPx', 'gapCollapseRatio', 'tolerancePx', 'clipTolPx', 'peerAsymmetryPx',
+  'rules', 'ignoreIds', 'ignoreSelectors',
+];
+
+function serializeDiffOptions(options) {
+  const opts = normalizeDiffOptions(options);
+  return serializeOptions(Object.fromEntries(DIFF_WIRE_FIELDS.map((k) => [k, opts[k]])));
+}
+
+function unwrap(report) {
+  if (report.error) throw new Error(`spatial_check.wasm: ${report.error}`);
+  return report;
 }
 
 function callWasmJson(exports, fnName, payload) {
@@ -85,10 +142,16 @@ export async function loadWasmEngine(options = {}) {
     audit(snapshots, auditOptions = {}) {
       const t0 = performance.now();
       const list = !snapshots ? [] : Array.isArray(snapshots) ? snapshots : [snapshots];
-      const report = callWasmJson(exports, 'audit_json', {
-        snapshots: list,
-        options: serializeOptionsForWasm(auditOptions),
-      });
+      const patternSources = new Map();
+      const report = unwrap(
+        callWasmJson(exports, 'audit_json', {
+          snapshots: list,
+          options: serializeOptions(auditOptions, patternSources),
+        }),
+      );
+      for (const f of report.findings) {
+        if (f.kind === 'FORBIDDEN_TEXT') f.metrics.pattern = patternSources.get(f.metrics.pattern) ?? f.metrics.pattern;
+      }
       report.durationMs = roundPx(performance.now() - t0);
       return report;
     },
@@ -96,11 +159,13 @@ export async function loadWasmEngine(options = {}) {
       const t0 = performance.now();
       const beforeList = !before ? [] : Array.isArray(before) ? before : [before];
       const afterList = !after ? [] : Array.isArray(after) ? after : [after];
-      const report = callWasmJson(exports, 'diff_json', {
-        before: beforeList,
-        after: afterList,
-        options: serializeOptionsForWasm(diffOptions),
-      });
+      const report = unwrap(
+        callWasmJson(exports, 'diff_json', {
+          before: beforeList,
+          after: afterList,
+          options: serializeDiffOptions(diffOptions),
+        }),
+      );
       report.durationMs = roundPx(performance.now() - t0);
       return report;
     },

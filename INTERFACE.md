@@ -77,7 +77,7 @@ This document defines the exact, language-neutral data shapes and behavioral gua
 Compares matched viewports (`viewportId` or closest `viewportWidthPx`) with the **Intentional vs. Coincidental Alignment Filter** (same `parentId`, proximity `<= 96 px`, perpendicular overlap `>= 25%`, noise floor `3 px`):
 - `OVERLAP` — NEW sibling overlap not present in `before`
 - `GAP_COLLAPSE` — intentional gap (`>= 8 px` before) crushed below `minGapPx` (or by `>= 50%`)
-- `ALIGNMENT_DRIFT` — siblings aligned within `2 px` in `before` (within `64 px` distance, same `parentId`) drifted by `> 3 px` in `after`
+- `ALIGNMENT_DRIFT` — siblings aligned within `2 px` in `before` (within `64 px` distance, same `parentId`) drifted by `> 3 px` in `after`. Siblings sharing a grid row or column are compared at any distance
 - `CONTAINER_CLIP` — NEW overflow/clip introduced in `after`
 - `GRID_ROW_CRUSH` — NEW grid track crush in `after`
 - `PEER_ASYMMETRY` — NEW height divergence across `peerGroup` siblings
@@ -96,7 +96,9 @@ interface SpatialReport {
   findings: Finding[];
 }
 ```
-Every `Finding` includes `{ kind, severity, viewportId, nodeId, secondaryNodeId?, message, metrics }`, keeping reports compact (~300–500 tokens for AI agents) and deterministic across Rust & JS.
+Every `Finding` includes `{ kind, severity, viewportId, nodeId, secondaryNodeId?, message, metrics }`, keeping reports compact (~300–500 tokens for AI agents) and deterministic across Rust & JS. Both engines return identical reports, including `message` and `metrics`; `packages/spatial-check/test/engine-parity.test.mjs` checks this on random layouts. JS is the reference engine.
+
+The Rust/WASM engine rejects `forbiddenText` patterns that use lookaround or backreferences, because the `regex` crate cannot run them.
 
 ---
 

@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::detect::Limits;
+
 /// Axis-aligned rectangle in CSS pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,6 +89,10 @@ fn default_overflow() -> String {
     "visible".to_string()
 }
 
+fn axis_overflow<'a>(axis: &'a str, shorthand: &'a str) -> &'a str {
+    if axis.trim().is_empty() { shorthand } else { axis }
+}
+
 fn is_clip_token(value: &str) -> bool {
     let trimmed = value.trim();
     trimmed.eq_ignore_ascii_case("hidden") || trimmed.eq_ignore_ascii_case("clip")
@@ -121,9 +127,11 @@ pub struct SpatialNode {
     pub position: String,
     #[serde(default = "default_overflow")]
     pub overflow: String,
-    #[serde(default = "default_overflow")]
+    /// Empty means "not captured": the `overflow` shorthand applies.
+    #[serde(default)]
     pub overflow_x: String,
-    #[serde(default = "default_overflow")]
+    /// Empty means "not captured": the `overflow` shorthand applies.
+    #[serde(default)]
     pub overflow_y: String,
     #[serde(default)]
     pub scroll_width: f64,
@@ -168,8 +176,8 @@ impl Default for SpatialNode {
             display: default_display(),
             position: default_position(),
             overflow: default_overflow(),
-            overflow_x: default_overflow(),
-            overflow_y: default_overflow(),
+            overflow_x: String::new(),
+            overflow_y: String::new(),
             scroll_width: 0.0,
             client_width: 0.0,
             scroll_height: 0.0,
@@ -192,13 +200,13 @@ impl SpatialNode {
     /// True when this node clips horizontal overflow (`hidden` or `clip`).
     #[inline]
     pub fn clips_x(&self) -> bool {
-        is_clip_token(&self.overflow_x) || is_clip_token(&self.overflow)
+        is_clip_token(axis_overflow(&self.overflow_x, &self.overflow))
     }
 
     /// True when this node clips vertical overflow (`hidden` or `clip`).
     #[inline]
     pub fn clips_y(&self) -> bool {
-        is_clip_token(&self.overflow_y) || is_clip_token(&self.overflow)
+        is_clip_token(axis_overflow(&self.overflow_y, &self.overflow))
     }
 
     /// True when this node clips on either axis.
@@ -210,7 +218,13 @@ impl SpatialNode {
     /// True when this node explicitly scrolls vertically (`auto` or `scroll`).
     #[inline]
     pub fn scrolls_y(&self) -> bool {
-        is_scroll_token(&self.overflow_y) || is_scroll_token(&self.overflow)
+        is_scroll_token(axis_overflow(&self.overflow_y, &self.overflow))
+    }
+
+    /// True when this node explicitly scrolls horizontally (`auto` or `scroll`).
+    #[inline]
+    pub fn scrolls_x(&self) -> bool {
+        is_scroll_token(axis_overflow(&self.overflow_x, &self.overflow))
     }
 
     /// True when this node should be excluded from geometry checks.
@@ -339,8 +353,69 @@ fn default_peer_asymmetry_px() -> f64 {
     8.0
 }
 
-fn default_peer_band_tol_px() -> f64 {
-    8.0
+/// Rule selection: an allow-list, or per-rule switches where unlisted rules stay on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RuleFilter {
+    Only(Vec<String>),
+    Toggle(BTreeMap<String, bool>),
+}
+
+impl RuleFilter {
+    fn allows(&self, kind: FindingKind) -> bool {
+        match self {
+            Self::Only(kinds) => kinds.iter().any(|k| k == kind.as_str()),
+            Self::Toggle(switches) => switches.get(kind.as_str()).copied().unwrap_or(true),
+        }
+    }
+}
+
+impl AuditOptions {
+    pub(crate) fn is_enabled(&self, kind: FindingKind) -> bool {
+        self.rules.as_ref().is_none_or(|r| r.allows(kind))
+    }
+
+    pub(crate) fn limits(&self) -> Limits<'_> {
+        Limits {
+            tolerance_px: self.tolerance_px,
+            overlap_floor_px: self.overlap_floor_px,
+            clip_tol_px: self.clip_tol_px,
+            noise_floor_px: self.noise_floor_px,
+            peer_asymmetry_px: self.peer_asymmetry_px,
+            ignore_ids: &self.ignore_ids,
+            ignore_selectors: &self.ignore_selectors,
+        }
+    }
+}
+
+impl DiffOptions {
+    pub(crate) fn is_enabled(&self, kind: FindingKind) -> bool {
+        self.rules.as_ref().is_none_or(|r| r.allows(kind))
+    }
+
+    pub(crate) fn limits(&self) -> Limits<'_> {
+        Limits {
+            tolerance_px: self.overflow_tol_px,
+            overlap_floor_px: self.overlap_floor_px,
+            clip_tol_px: self.clip_tol_px,
+            noise_floor_px: self.noise_floor_px,
+            peer_asymmetry_px: self.peer_asymmetry_px,
+            ignore_ids: &self.ignore_ids,
+            ignore_selectors: &self.ignore_selectors,
+        }
+    }
+}
+
+impl SpatialReport {
+    pub(crate) fn new(
+        mode: ReportMode,
+        duration_ms: f64,
+        viewports_checked: Vec<String>,
+        findings: Vec<Finding>,
+    ) -> Self {
+        let ok = !findings.iter().any(|f| f.severity == Severity::Error);
+        Self { ok, mode, duration_ms, viewports_checked, findings }
+    }
 }
 
 /// Options for single-state [`crate::audit`].
@@ -357,14 +432,19 @@ pub struct AuditOptions {
     pub noise_floor_px: f64,
     #[serde(default = "default_peer_asymmetry_px")]
     pub peer_asymmetry_px: f64,
-    #[serde(default = "default_peer_band_tol_px")]
-    pub peer_band_tol_px: f64,
     #[serde(default)]
     pub min_target_px: Option<f64>,
     #[serde(default)]
     pub forbidden_text: Vec<String>,
-    #[serde(default, alias = "ignoreIds")]
+    /// Exact node ids to skip.
+    #[serde(default)]
+    pub ignore_ids: Vec<String>,
+    /// Substrings of node ids to skip.
+    #[serde(default)]
     pub ignore_selectors: Vec<String>,
+    /// Which rules run (default: all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<RuleFilter>,
 }
 
 impl Default for AuditOptions {
@@ -375,10 +455,11 @@ impl Default for AuditOptions {
             clip_tol_px: default_clip_tol_px(),
             noise_floor_px: default_noise_floor_px(),
             peer_asymmetry_px: default_peer_asymmetry_px(),
-            peer_band_tol_px: default_peer_band_tol_px(),
             min_target_px: None,
             forbidden_text: Vec::new(),
+            ignore_ids: Vec::new(),
             ignore_selectors: Vec::new(),
+            rules: None,
         }
     }
 }
@@ -439,10 +520,15 @@ pub struct DiffOptions {
     pub overflow_tol_px: f64,
     #[serde(default = "default_peer_asymmetry_px")]
     pub peer_asymmetry_px: f64,
-    #[serde(default = "default_peer_band_tol_px")]
-    pub peer_band_tol_px: f64,
-    #[serde(default, alias = "ignoreIds")]
+    /// Exact node ids to skip.
+    #[serde(default)]
+    pub ignore_ids: Vec<String>,
+    /// Substrings of node ids to skip.
+    #[serde(default)]
     pub ignore_selectors: Vec<String>,
+    /// Which rules run (default: all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<RuleFilter>,
 }
 
 impl Default for DiffOptions {
@@ -460,29 +546,44 @@ impl Default for DiffOptions {
             clip_tol_px: default_clip_tol_px(),
             overflow_tol_px: default_tolerance_px(),
             peer_asymmetry_px: default_peer_asymmetry_px(),
-            peer_band_tol_px: default_peer_band_tol_px(),
+            ignore_ids: Vec::new(),
             ignore_selectors: Vec::new(),
+            rules: None,
         }
     }
 }
 
-/// Round floating-point metrics to 2 decimal places and normalize `-0.0` to `0.0`.
+/// Round to 2 decimal places with JS `Math.round` semantics (ties toward +inf), without `-0.0`.
 #[inline]
 pub(crate) fn round2(value: f64) -> f64 {
     if !value.is_finite() {
         return 0.0;
     }
-    let rounded = (value * 100.0).round() / 100.0;
+    let rounded = (value * 100.0 + 0.5).floor() / 100.0;
     if rounded == 0.0 { 0.0 } else { rounded }
 }
 
-/// Create a deterministic `metrics` map from `(key, f64)` pairs.
-pub(crate) fn num_metrics<const N: usize>(pairs: [(&str, f64); N]) -> BTreeMap<String, Value> {
-    let mut map = BTreeMap::new();
-    for (k, v) in pairs {
-        map.insert(k.to_string(), serde_json::json!(round2(v)));
+/// Build an error-severity finding; `metrics` must be a JSON object.
+pub(crate) fn finding(
+    kind: FindingKind,
+    viewport_id: &str,
+    node_id: &str,
+    secondary_node_id: Option<&str>,
+    message: String,
+    metrics: Value,
+) -> Finding {
+    let Value::Object(metrics) = metrics else {
+        unreachable!("metrics are always built with json!({{..}})");
+    };
+    Finding {
+        kind,
+        severity: Severity::Error,
+        viewport_id: viewport_id.to_string(),
+        node_id: node_id.to_string(),
+        secondary_node_id: secondary_node_id.map(str::to_string),
+        message,
+        metrics: metrics.into_iter().collect(),
     }
-    map
 }
 
 /// Sort findings deterministically by `(viewport_id, kind, node_id, secondary_node_id, edge/message)`.
@@ -505,18 +606,8 @@ pub(crate) fn sort_findings(findings: &mut [Finding]) {
 /// Compute a stable viewport label when `viewport_id` is empty.
 pub(crate) fn viewport_label(snapshot: &SpatialSnapshot) -> String {
     if snapshot.viewport_id.is_empty() {
-        format!("{}px", snapshot.viewport_width_px.round() as u32)
+        format!("vp-{}", snapshot.viewport_width_px)
     } else {
         snapshot.viewport_id.clone()
-    }
-}
-
-/// Effective vertical height required by a grid item (accounts for clamped fixed-track overflow).
-#[inline]
-pub(crate) fn effective_grid_height(node: &SpatialNode) -> f64 {
-    if !node.scrolls_y() && node.scroll_height > node.rect.h {
-        node.scroll_height
-    } else {
-        node.rect.h
     }
 }

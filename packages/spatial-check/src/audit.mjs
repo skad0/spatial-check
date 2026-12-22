@@ -77,7 +77,9 @@ function compilePatterns(forbiddenText) {
   if (!forbiddenText) return [];
   const list = Array.isArray(forbiddenText) ? forbiddenText : [forbiddenText];
   const out = [];
-  for (const item of list) {
+  for (const entry of list) {
+    // `{ pattern, flags }` is the JSON form of a RegExp (recordings, WASM).
+    const item = entry && typeof entry.pattern === 'string' ? new RegExp(entry.pattern, entry.flags || '') : entry;
     if (item instanceof RegExp) {
       out.push({
         source: item.toString(),
@@ -160,6 +162,7 @@ export function detectHorizontalOverflows(snapshot, opts = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const vpW = snapshot.viewportWidthPx;
   const hits = [];
+  if (!(vpW > 0)) return hits;
 
   for (const n of nodes) {
     if (isNodeIgnored(n, ignoreSet, ignoreSelectors)) continue;
@@ -353,7 +356,7 @@ export function detectGridRowCrushes(snapshot, opts = {}) {
         node: n,
         trackPx: roundPx(n.gridRowTrackPx),
         actualHeightPx: roundPx(rectH),
-        scrollHeightPx: roundPx(scrollH),
+        scrollHeightPx: roundPx(typeof n.scrollHeight === 'number' ? n.scrollHeight : 0),
         excessPx: roundPx(excessPx),
       });
     }

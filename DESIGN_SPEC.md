@@ -25,7 +25,7 @@ flowchart TD
 - **Dual human + AI agent ergonomics (`D-002`, `D-003`, `D-006`):** `.ui` specs stay PR-readable while compiling deterministically to JSON `StateGraphIR`, supporting one-line multi-trigger & alias combos (`click|tap`, `press Escape | click outside`, `alias confirm = click | tap | press Enter`) and companion `hooks` (`do fn()`).
 - **Graph planners (`D-004`):** `smart` (default) achieves 100% reachable state & transition-variant coverage while following live return edges to minimize app resets; `all-paths` enumerates cycle-free paths; `explicit` runs named `flow` blocks; `fuzz` runs seeded Mulberry32 walks with prefix-binary-search + cycle-elimination shrinking (`shrinkTrace`).
 - **Dual fast oracle (`D-005`):** Every reached state runs geometry invariants (`spatial-check`) + semantic visibility assertions (`see` / `not see`) + optional transition `diff()`. Screenshots are captured **only on failure**, `capture screenshot`, or `--screenshots`.
-- **Unified JS / Rust / WASM engine (`D-007`, `D-008`):** `crates/spatial-check` compiles both natively (`spatial-check-core`) and to zero-dependency `wasm32-unknown-unknown` (`spatial_check.wasm`), loaded transparently via `packages/spatial-check/src/wasm.mjs` with pure-JS fallback.
+- **Unified JS / Rust / WASM engine (`D-007`, `D-008`):** `crates/spatial-check` compiles both natively (`spatial-check-core`) and to zero-dependency `wasm32-unknown-unknown` (`spatial_check.wasm`), loaded transparently via `packages/spatial-check/src/wasm.mjs` with pure-JS fallback. JS is the reference engine: Rust ports each detector (`detect.rs`) and `engine-parity.test.mjs` requires identical reports on random layouts.
 
 ---
 

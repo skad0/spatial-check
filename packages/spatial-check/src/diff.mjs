@@ -76,7 +76,7 @@ function pairKey(aId, bId) {
   return aId < bId ? `${aId}\0${bId}` : `${bId}\0${aId}`;
 }
 
-function normalizeDiffOptions(options = {}) {
+export function normalizeDiffOptions(options = {}) {
   const mapped = { ...options };
   // Accept canonical Rust DiffOptions aliases transparently
   if (mapped.maxGapProximityPx !== undefined && mapped.proximityMaxPx === undefined) mapped.proximityMaxPx = mapped.maxGapProximityPx;
@@ -243,7 +243,10 @@ export function diff(before, after, options = {}) {
             // 3. ALIGNMENT_DRIFT (Intentional vs. Coincidental Alignment Filter)
             if (checkAlign) {
               const distBefore = Math.hypot(Math.max(0, gapXBefore), Math.max(0, gapYBefore));
-              if (distBefore <= opts.alignMaxDistPx && distBefore <= opts.proximityMaxPx) {
+              // Sharing a grid line is intentional alignment at any distance.
+              const sharesGridLine = (key) => typeof itemA.before[key] === 'number' && itemA.before[key] === itemB.before[key];
+              const isNear = distBefore <= opts.alignMaxDistPx && distBefore <= opts.proximityMaxPx;
+              if (isNear || sharesGridLine('gridCol') || sharesGridLine('gridRow')) {
                 let worstDrift = null;
 
                 // Vertically adjacent siblings: check left & right edge alignment

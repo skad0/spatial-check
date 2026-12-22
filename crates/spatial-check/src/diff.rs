@@ -1,55 +1,23 @@
 //! Before/after geometric regression engine (`diff(before, after, opts) -> SpatialReport`).
 //!
 //! Implements the **Intentional vs. Coincidental Alignment Filter** so edits report ONLY
-//! genuine new layout regressions without cross-section false positives.
+//! genuine new layout regressions without cross-section false positives. Reports are identical
+//! to `diff()` in `packages/spatial-check/src/diff.mjs`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::json;
 
-use crate::audit::{
-    child_outside_parent_clip, min_max_height, partition_horizontal_bands, self_clip_overflow,
+use crate::detect::{
+    Limits, container_clips, grid_row_crushes, horizontal_overflows, peer_asymmetries,
+    popover_clips, sibling_overlaps,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use crate::model::round2;
 use crate::model::{
-    DiffOptions, Finding, FindingKind, Rect, ReportMode, Severity, SpatialNode, SpatialReport,
-    SpatialSnapshot, effective_grid_height, num_metrics, sort_findings, viewport_label,
+    DiffOptions, Finding, FindingKind, Rect, ReportMode, SpatialNode, SpatialReport,
+    SpatialSnapshot, finding, round2, sort_findings, viewport_label,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AlignmentEdge {
-    Left,
-    Right,
-    CenterX,
-    Top,
-    Bottom,
-}
-
-impl AlignmentEdge {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Right => "right",
-            Self::CenterX => "centerX",
-            Self::Top => "top",
-            Self::Bottom => "bottom",
-        }
-    }
-
-    #[inline]
-    fn value(self, rect: Rect) -> f64 {
-        match self {
-            Self::Left => rect.x,
-            Self::Right => rect.right(),
-            Self::CenterX => rect.center_x(),
-            Self::Top => rect.y,
-            Self::Bottom => rect.bottom(),
-        }
-    }
-}
 
 /// Compare before/after viewport snapshots and report ONLY new geometric regressions.
 pub fn diff(
@@ -61,706 +29,366 @@ pub fn diff(
     let start = Instant::now();
     let mut findings = Vec::new();
     let mut viewports_checked = Vec::with_capacity(after.len());
-
-    let empty = SpatialSnapshot::default();
     for after_snap in after {
-        let vp_id = viewport_label(after_snap);
-        viewports_checked.push(vp_id.clone());
-        let before_snap = match_before_viewport(before, after_snap).unwrap_or(&empty);
-        diff_viewport(before_snap, after_snap, &vp_id, opts, &mut findings);
+        let vp = viewport_label(after_snap);
+        if let Some(before_snap) = match_before_viewport(before, after_snap) {
+            diff_viewport(before_snap, after_snap, &vp, opts, &mut findings);
+        }
+        viewports_checked.push(vp);
     }
-
     sort_findings(&mut findings);
-    let ok = !findings.iter().any(|f| f.severity == Severity::Error);
+
     #[cfg(not(target_arch = "wasm32"))]
     let duration_ms = round2(start.elapsed().as_secs_f64() * 1000.0);
     #[cfg(target_arch = "wasm32")]
     let duration_ms = 0.0;
-
-    SpatialReport {
-        ok,
-        mode: ReportMode::Diff,
-        duration_ms,
-        viewports_checked,
-        findings,
-    }
+    SpatialReport::new(ReportMode::Diff, duration_ms, viewports_checked, findings)
 }
 
 fn match_before_viewport<'a>(
     before: &'a [SpatialSnapshot],
     after: &SpatialSnapshot,
 ) -> Option<&'a SpatialSnapshot> {
-    if !after.viewport_id.is_empty()
-        && let Some(exact) = before.iter().find(|b| b.viewport_id == after.viewport_id)
-    {
-        return Some(exact);
-    }
-
-    before.iter().min_by(|a, b| {
-        let da = (a.viewport_width_px - after.viewport_width_px).abs();
-        let db = (b.viewport_width_px - after.viewport_width_px).abs();
-        da.total_cmp(&db)
-            .then_with(|| a.viewport_id.cmp(&b.viewport_id))
-    })
+    let exact = before
+        .iter()
+        .find(|b| !b.viewport_id.is_empty() && b.viewport_id == after.viewport_id);
+    let distance = |b: &SpatialSnapshot| (b.viewport_width_px - after.viewport_width_px).abs();
+    exact.or_else(|| before.iter().min_by(|a, b| distance(a).total_cmp(&distance(b))))
 }
 
 fn diff_viewport(
     before: &SpatialSnapshot,
     after: &SpatialSnapshot,
-    vp_id: &str,
+    vp: &str,
     opts: &DiffOptions,
     out: &mut Vec<Finding>,
 ) {
-    let before_map: HashMap<&str, &SpatialNode> = before
-        .nodes
-        .iter()
-        .filter(|n| !n.is_ignored(&opts.ignore_selectors))
-        .map(|n| (n.id.as_str(), n))
-        .collect();
-    let after_map: HashMap<&str, &SpatialNode> = after
-        .nodes
-        .iter()
-        .filter(|n| !n.is_ignored(&opts.ignore_selectors))
-        .map(|n| (n.id.as_str(), n))
-        .collect();
+    let limits = opts.limits();
+    let on = |kind| opts.is_enabled(kind);
 
-    // Group sibling nodes sharing the exact same layout parent in both `before` and `after`
-    // (Intentionality Rule 1: Same Layout Scope).
-    let mut siblings_by_parent: BTreeMap<&str, Vec<&SpatialNode>> = BTreeMap::new();
-    for &b_node in before_map.values() {
-        if b_node.is_floating || b_node.rect.w <= 0.0 || b_node.rect.h <= 0.0 {
-            continue;
-        }
-        let Some(parent_id) = b_node.parent_id.as_deref() else {
-            continue;
-        };
-        let Some(&a_node) = after_map.get(b_node.id.as_str()) else {
-            continue;
-        };
-        if a_node.is_floating
-            || a_node.rect.w <= 0.0
-            || a_node.rect.h <= 0.0
-            || a_node.parent_id.as_deref() != Some(parent_id)
-        {
-            continue;
-        }
-        siblings_by_parent
-            .entry(parent_id)
-            .or_default()
-            .push(b_node);
-    }
-
-    // 1. Pairwise sibling regressions: OVERLAP, GAP_COLLAPSE, ALIGNMENT_DRIFT.
-    for sibs in siblings_by_parent.values() {
-        detect_gap_and_overlap(vp_id, sibs, &after_map, opts, out);
-        detect_alignment_drift(vp_id, sibs, &after_map, opts, out);
-    }
-
-    // 2. Container clipping regressions: CONTAINER_CLIP.
-    detect_container_clip_regressions(vp_id, after, &before_map, &after_map, opts, out);
-
-    // 3. Grid row crush regressions: GRID_ROW_CRUSH.
-    detect_grid_row_crush_regressions(vp_id, after, &before_map, opts, out);
-
-    // 4. Peer asymmetry regressions: PEER_ASYMMETRY.
-    detect_peer_asymmetry_regressions(vp_id, after, &before_map, opts, out);
-
-    // 5. Breakpoint horizontal overflow regressions: BREAKPOINT_OVERFLOW.
-    detect_breakpoint_overflow_regressions(vp_id, before, after, &before_map, opts, out);
-}
-
-fn detect_gap_and_overlap(
-    vp_id: &str,
-    sibs_before: &[&SpatialNode],
-    after_map: &HashMap<&str, &SpatialNode>,
-    opts: &DiffOptions,
-    out: &mut Vec<Finding>,
-) {
-    if sibs_before.len() < 2 {
-        return;
-    }
-
-    let mut emitted_overlaps: BTreeSet<(String, String)> = BTreeSet::new();
-
-    // Vertical nearest-neighbor pass (`O(N log N)` with `max_gap_proximity_px` break).
-    let mut by_y: Vec<&SpatialNode> = sibs_before.to_vec();
-    by_y.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then_with(|| a.id.cmp(&b.id)));
-
-    for i in 0..by_y.len() {
-        let a_b = by_y[i];
-        let Some(&a_a) = after_map.get(a_b.id.as_str()) else {
-            continue;
-        };
-        let a_bottom = a_b.rect.bottom();
-
-        for &b_b in &by_y[(i + 1)..] {
-            let gap_y = b_b.rect.y - a_bottom;
-            if gap_y > opts.max_gap_proximity_px {
-                break;
-            }
-            if gap_y < 0.0 {
+    if on(FindingKind::Overlap) {
+        let known: HashSet<(&str, &str)> = sibling_overlaps(before, &limits)
+            .iter()
+            .map(|h| (h.a.id.as_str(), h.b.id.as_str()))
+            .collect();
+        for h in sibling_overlaps(after, &limits) {
+            if known.contains(&(h.a.id.as_str(), h.b.id.as_str())) {
                 continue;
             }
-            if perp_overlap_ratio(a_b.rect.x, a_b.rect.w, b_b.rect.x, b_b.rect.w)
-                >= opts.min_perp_overlap_ratio
-            {
-                if let Some(&b_a) = after_map.get(b_b.id.as_str()) {
-                    let after_gap = b_a.rect.y - a_a.rect.bottom();
-                    let after_perp =
-                        perp_overlap_ratio(a_a.rect.x, a_a.rect.w, b_a.rect.x, b_a.rect.w);
-                    emit_gap_or_overlap(
-                        vp_id,
-                        a_a,
-                        b_a,
-                        gap_y,
-                        after_gap,
-                        after_perp,
-                        opts,
-                        &mut emitted_overlaps,
-                        out,
-                    );
-                }
-                break;
-            }
+            out.push(finding(
+                FindingKind::Overlap,
+                vp,
+                &h.a.id,
+                Some(&h.b.id),
+                format!("New overlap between {} and {} ({}x{}px)", h.a.id, h.b.id, h.x, h.y),
+                json!({ "overlapXPx": h.x, "overlapYPx": h.y, "overlapAreaPx": h.area }),
+            ));
         }
     }
 
-    // Horizontal nearest-neighbor pass (`O(N log N)` with `max_gap_proximity_px` break).
-    let mut by_x: Vec<&SpatialNode> = sibs_before.to_vec();
-    by_x.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x).then_with(|| a.id.cmp(&b.id)));
-
-    for i in 0..by_x.len() {
-        let a_b = by_x[i];
-        let Some(&a_a) = after_map.get(a_b.id.as_str()) else {
-            continue;
-        };
-        let a_right = a_b.rect.right();
-
-        for &b_b in &by_x[(i + 1)..] {
-            let gap_x = b_b.rect.x - a_right;
-            if gap_x > opts.max_gap_proximity_px {
-                break;
-            }
-            if gap_x < 0.0 {
-                continue;
-            }
-            if perp_overlap_ratio(a_b.rect.y, a_b.rect.h, b_b.rect.y, b_b.rect.h)
-                >= opts.min_perp_overlap_ratio
-            {
-                if let Some(&b_a) = after_map.get(b_b.id.as_str()) {
-                    let after_gap = b_a.rect.x - a_a.rect.right();
-                    let after_perp =
-                        perp_overlap_ratio(a_a.rect.y, a_a.rect.h, b_a.rect.y, b_a.rect.h);
-                    emit_gap_or_overlap(
-                        vp_id,
-                        a_a,
-                        b_a,
-                        gap_x,
-                        after_gap,
-                        after_perp,
-                        opts,
-                        &mut emitted_overlaps,
-                        out,
-                    );
-                }
-                break;
-            }
-        }
-    }
-
-    // Sweep-line pass for any additional newly overlapping sibling pairs (e.g., an element
-    // expanding past multiple siblings or moving diagonally into a sibling).
-    let mut after_sibs: Vec<(&SpatialNode, &SpatialNode)> = sibs_before
-        .iter()
-        .filter_map(|&b_node| after_map.get(b_node.id.as_str()).map(|&a_node| (b_node, a_node)))
-        .collect();
-    after_sibs.sort_by(|(_, a), (_, b)| a.rect.x.total_cmp(&b.rect.x).then_with(|| a.id.cmp(&b.id)));
-
-    for i in 0..after_sibs.len() {
-        let (a_b, a_a) = after_sibs[i];
-        let a_right = a_a.rect.right();
-        for &(b_b, b_a) in &after_sibs[(i + 1)..] {
-            if b_a.rect.x >= a_right - opts.overlap_floor_px {
-                break;
-            }
-            let (ox_after, oy_after) = a_a.rect.overlap_xy(b_a.rect);
-            if ox_after <= opts.overlap_floor_px || oy_after <= opts.overlap_floor_px {
-                continue;
-            }
-            let (ox_before, oy_before) = a_b.rect.overlap_xy(b_b.rect);
-            if ox_before > opts.overlap_floor_px && oy_before > opts.overlap_floor_px {
-                // Pre-existing overlap in `before` — not a new regression.
-                continue;
-            }
-            let pair = canonical_pair(&a_a.id, &b_a.id);
-            if emitted_overlaps.insert(pair.clone()) {
-                let overlap_px = ox_after.min(oy_after);
-                let before_gap_px = a_b.rect.distance_to(b_b.rect);
-                out.push(Finding {
-                    kind: FindingKind::Overlap,
-                    severity: Severity::Error,
-                    viewport_id: vp_id.to_string(),
-                    node_id: pair.0,
-                    secondary_node_id: Some(pair.1),
-                    message: format!(
-                        "New sibling overlap between `{}` and `{}` ({:.1}px × {:.1}px; was {:.1}px apart)",
-                        a_a.id, b_a.id, ox_after, oy_after, before_gap_px
-                    ),
-                    metrics: num_metrics([
-                        ("overlapPx", overlap_px),
-                        ("overlapXPx", ox_after),
-                        ("overlapYPx", oy_after),
-                        ("beforeGapPx", before_gap_px),
-                    ]),
-                });
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_gap_or_overlap(
-    vp_id: &str,
-    a_after: &SpatialNode,
-    b_after: &SpatialNode,
-    before_gap: f64,
-    after_gap: f64,
-    after_perp_ratio: f64,
-    opts: &DiffOptions,
-    emitted_overlaps: &mut BTreeSet<(String, String)>,
-    out: &mut Vec<Finding>,
-) {
-    let (ox, oy) = a_after.rect.overlap_xy(b_after.rect);
-    if after_gap <= -opts.overlap_floor_px
-        && ox >= opts.overlap_floor_px
-        && oy >= opts.overlap_floor_px
-    {
-        let pair = canonical_pair(&a_after.id, &b_after.id);
-        if emitted_overlaps.insert(pair.clone()) {
-            let overlap_px = -after_gap;
-            out.push(Finding {
-                kind: FindingKind::Overlap,
-                severity: Severity::Error,
-                viewport_id: vp_id.to_string(),
-                node_id: pair.0,
-                secondary_node_id: Some(pair.1),
-                message: format!(
-                    "New sibling overlap between `{}` and `{}` ({:.1}px; before gap was {:.1}px)",
-                    a_after.id, b_after.id, overlap_px, before_gap
-                ),
-                metrics: num_metrics([
-                    ("overlapPx", overlap_px),
-                    ("overlapXPx", ox),
-                    ("overlapYPx", oy),
-                    ("beforeGapPx", before_gap),
-                ]),
-            });
-        }
-    } else if after_gap >= 0.0
-        && after_perp_ratio >= opts.min_perp_overlap_ratio
-        && before_gap >= opts.min_gap_before_px
-        && (before_gap - after_gap) >= opts.noise_floor_px
-        && (after_gap < opts.min_gap_px || after_gap <= before_gap * (1.0 - opts.gap_collapse_ratio))
-    {
-        let pair = canonical_pair(&a_after.id, &b_after.id);
-        out.push(Finding {
-            kind: FindingKind::GapCollapse,
-            severity: Severity::Error,
-            viewport_id: vp_id.to_string(),
-            node_id: pair.0,
-            secondary_node_id: Some(pair.1),
-            message: format!(
-                "Gap between `{}` and `{}` collapsed from {:.1}px to {:.1}px",
-                a_after.id, b_after.id, before_gap, after_gap
-            ),
-            metrics: num_metrics([("beforeGapPx", before_gap), ("afterGapPx", after_gap)]),
-        });
-    }
-}
-
-fn detect_alignment_drift(
-    vp_id: &str,
-    sibs_before: &[&SpatialNode],
-    after_map: &HashMap<&str, &SpatialNode>,
-    opts: &DiffOptions,
-    out: &mut Vec<Finding>,
-) {
-    if sibs_before.len() < 2 {
-        return;
-    }
-
-    let has_any_grid = sibs_before
-        .iter()
-        .any(|n| n.grid_row.is_some() || n.grid_col.is_some());
-    let mut by_y: Vec<&SpatialNode> = sibs_before.to_vec();
-    by_y.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then_with(|| a.id.cmp(&b.id)));
-
-    for i in 0..by_y.len() {
-        let a_b = by_y[i];
-        let Some(&a_a) = after_map.get(a_b.id.as_str()) else {
-            continue;
-        };
-        let a_bottom = a_b.rect.bottom();
-
-        for &b_b in &by_y[(i + 1)..] {
-            let dy = b_b.rect.y - a_bottom;
-            if !has_any_grid && dy > opts.align_max_distance_px {
-                break;
-            }
-            let Some(&b_a) = after_map.get(b_b.id.as_str()) else {
-                continue;
-            };
-
-            // Intentionality Rule 3: adjacent siblings (distance <= 64px) OR shared Grid row/col.
-            let dist = a_b.rect.distance_to(b_b.rect);
-            let same_grid_col = matches!(
-                (a_b.grid_col, b_b.grid_col),
-                (Some(ca), Some(cb)) if ca == cb
-            );
-            let same_grid_row = matches!(
-                (a_b.grid_row, b_b.grid_row),
-                (Some(ra), Some(rb)) if ra == rb
-            );
-            if dist > opts.align_max_distance_px && !same_grid_col && !same_grid_row {
-                continue;
-            }
-
-            let pair = canonical_pair(&a_b.id, &b_b.id);
-
-            // Emit at most one horizontal-axis edge drift and one vertical-axis edge drift per pair
-            // so stacked identical-width siblings don't spam 3 duplicate findings.
-            for axis_edges in [
-                &[AlignmentEdge::Left, AlignmentEdge::Right, AlignmentEdge::CenterX][..],
-                &[AlignmentEdge::Top, AlignmentEdge::Bottom][..],
-            ] {
-                for &edge in axis_edges {
-                    let before_delta = (edge.value(a_b.rect) - edge.value(b_b.rect)).abs();
-                    if before_delta > opts.align_before_tolerance_px {
-                        continue;
-                    }
-                    let after_delta = (edge.value(a_a.rect) - edge.value(b_a.rect)).abs();
-                    if after_delta > opts.noise_floor_px {
-                        let mut metrics = num_metrics([
-                            ("driftPx", after_delta),
-                            ("beforeDeltaPx", before_delta),
-                        ]);
-                        metrics.insert(
-                            "edge".to_string(),
-                            Value::String(edge.as_str().to_string()),
-                        );
-                        out.push(Finding {
-                            kind: FindingKind::AlignmentDrift,
-                            severity: Severity::Error,
-                            viewport_id: vp_id.to_string(),
-                            node_id: pair.0.clone(),
-                            secondary_node_id: Some(pair.1.clone()),
-                            message: format!(
-                                "Siblings `{}` and `{}` drifted on `{}` edge by {:.1}px (was {:.1}px)",
-                                pair.0,
-                                pair.1,
-                                edge.as_str(),
-                                after_delta,
-                                before_delta
-                            ),
-                            metrics,
-                        });
-                        break;
-                    }
+    let (gaps, alignment) = (on(FindingKind::GapCollapse), on(FindingKind::AlignmentDrift));
+    if gaps || alignment {
+        for group in matched_siblings(before, after, &limits).values() {
+            for (i, a) in group.iter().enumerate() {
+                for b in &group[i + 1..] {
+                    compare_pair(a, b, vp, opts, gaps, alignment, out);
                 }
             }
         }
     }
-}
 
-fn detect_container_clip_regressions(
-    vp_id: &str,
-    after: &SpatialSnapshot,
-    before_map: &HashMap<&str, &SpatialNode>,
-    after_map: &HashMap<&str, &SpatialNode>,
-    opts: &DiffOptions,
-    out: &mut Vec<Finding>,
-) {
-    for node_after in &after.nodes {
-        if node_after.is_ignored(&opts.ignore_selectors) {
-            continue;
-        }
-        let node_before = before_map.get(node_after.id.as_str()).copied();
-
-        // 1. Self scroll-vs-client clipping regression.
-        let (ax, ay) = self_clip_overflow(node_after);
-        let (bx, by) = node_before.map_or((0.0, 0.0), self_clip_overflow);
-        let x_regressed =
-            ax > opts.clip_tol_px && (bx <= opts.clip_tol_px || ax - bx >= opts.noise_floor_px);
-        let y_regressed =
-            ay > opts.clip_tol_px && (by <= opts.clip_tol_px || ay - by >= opts.noise_floor_px);
-        if x_regressed || y_regressed {
-            out.push(Finding {
-                kind: FindingKind::ContainerClip,
-                severity: Severity::Error,
-                viewport_id: vp_id.to_string(),
-                node_id: node_after.id.clone(),
-                secondary_node_id: None,
-                message: format!(
-                    "New container clip on `{}` ({:.1}px horizontal, {:.1}px vertical)",
-                    node_after.id, ax, ay
-                ),
-                metrics: num_metrics([
-                    ("overflowXPx", ax),
-                    ("overflowYPx", ay),
-                    ("beforeOverflowXPx", bx),
-                    ("beforeOverflowYPx", by),
-                ]),
-            });
-        }
-
-        // 2. Non-floating direct child extending past clipped parent bounds regression.
-        if node_after.is_floating || (node_after.rect.w <= 0.0 && node_after.rect.h <= 0.0) {
-            continue;
-        }
-        let Some(parent_id) = node_after.parent_id.as_deref() else {
-            continue;
+    if on(FindingKind::ContainerClip) {
+        let clips = |snapshot| container_clips(snapshot, &limits, &popover_clips(snapshot, &limits).1);
+        let key = |node: &SpatialNode, child: Option<&SpatialNode>| {
+            (node.id.clone(), child.map(|c| c.id.clone()).unwrap_or_default())
         };
-        let Some(&parent_after) = after_map.get(parent_id) else {
-            continue;
-        };
-        if !parent_after.clips_any()
-            || parent_after.rect.w <= 0.0
-            || parent_after.rect.h <= 0.0
-        {
-            continue;
-        }
-        let (c_ax, c_ay) = child_outside_parent_clip(node_after, parent_after);
-        let (c_bx, c_by) = match (node_before, before_map.get(parent_id).copied()) {
-            (Some(cb), Some(pb)) if pb.clips_any() && pb.rect.w > 0.0 && pb.rect.h > 0.0 => {
-                child_outside_parent_clip(cb, pb)
-            }
-            _ => (0.0, 0.0),
-        };
-        let cx_regressed = c_ax > opts.clip_tol_px
-            && (c_bx <= opts.clip_tol_px || c_ax - c_bx >= opts.noise_floor_px);
-        let cy_regressed = c_ay > opts.clip_tol_px
-            && (c_by <= opts.clip_tol_px || c_ay - c_by >= opts.noise_floor_px);
-        if cx_regressed || cy_regressed {
-            out.push(Finding {
-                kind: FindingKind::ContainerClip,
-                severity: Severity::Error,
-                viewport_id: vp_id.to_string(),
-                node_id: parent_after.id.clone(),
-                secondary_node_id: Some(node_after.id.clone()),
-                message: format!(
-                    "Child `{}` newly clipped by container `{}` ({:.1}px horizontal, {:.1}px vertical)",
-                    node_after.id, parent_after.id, c_ax, c_ay
-                ),
-                metrics: num_metrics([
-                    ("overflowXPx", c_ax),
-                    ("overflowYPx", c_ay),
-                    ("beforeOverflowXPx", c_bx),
-                    ("beforeOverflowYPx", c_by),
-                ]),
-            });
-        }
-    }
-}
-
-fn detect_grid_row_crush_regressions(
-    vp_id: &str,
-    after: &SpatialSnapshot,
-    before_map: &HashMap<&str, &SpatialNode>,
-    opts: &DiffOptions,
-    out: &mut Vec<Finding>,
-) {
-    for node_after in &after.nodes {
-        if node_after.is_ignored(&opts.ignore_selectors) {
-            continue;
-        }
-        let Some(track_px) = node_after.grid_row_track_px else {
-            continue;
-        };
-        if track_px <= 0.0 {
-            continue;
-        }
-        let actual_px = effective_grid_height(node_after);
-        let after_crush = (actual_px - track_px).max(0.0);
-        if after_crush <= opts.noise_floor_px {
-            continue;
-        }
-
-        let before_crush = before_map
-            .get(node_after.id.as_str())
-            .and_then(|nb| {
-                nb.grid_row_track_px
-                    .filter(|&t| t > 0.0)
-                    .map(|t| (effective_grid_height(nb) - t).max(0.0))
-            })
-            .unwrap_or(0.0);
-
-        if before_crush <= opts.noise_floor_px || after_crush - before_crush >= opts.noise_floor_px
-        {
-            out.push(Finding {
-                kind: FindingKind::GridRowCrush,
-                severity: Severity::Error,
-                viewport_id: vp_id.to_string(),
-                node_id: node_after.id.clone(),
-                secondary_node_id: None,
-                message: format!(
-                    "New grid row crush on `{}`: height {:.1}px exceeds fixed {:.1}px track by {:.1}px",
-                    node_after.id, actual_px, track_px, after_crush
-                ),
-                metrics: num_metrics([
-                    ("trackPx", track_px),
-                    ("actualPx", actual_px),
-                    ("overflowPx", after_crush),
-                    ("beforeOverflowPx", before_crush),
-                ]),
-            });
-        }
-    }
-}
-
-fn detect_peer_asymmetry_regressions(
-    vp_id: &str,
-    after: &SpatialSnapshot,
-    before_map: &HashMap<&str, &SpatialNode>,
-    opts: &DiffOptions,
-    out: &mut Vec<Finding>,
-) {
-    let mut by_group: BTreeMap<&str, Vec<&SpatialNode>> = BTreeMap::new();
-    for node in &after.nodes {
-        if node.is_ignored(&opts.ignore_selectors) || node.rect.h <= 0.0 {
-            continue;
-        }
-        if let Some(group) = node.peer_group.as_deref()
-            && !group.is_empty()
-        {
-            by_group.entry(group).or_default().push(node);
-        }
-    }
-
-    for (group, nodes) in by_group {
-        for band in partition_horizontal_bands(nodes, opts.peer_band_tol_px) {
-            if band.len() < 2 {
+        let known: HashMap<_, _> =
+            clips(before).iter().map(|h| (key(h.node, h.child), (h.x, h.y))).collect();
+        for h in clips(after) {
+            let prev = known.get(&key(h.node, h.child)).copied();
+            let (bx, by) = prev.unwrap_or((0.0, 0.0));
+            let grew = |now: f64, was: f64| now > opts.clip_tol_px && now - was >= opts.noise_floor_px;
+            if prev.is_some() && !grew(h.x, bx) && !grew(h.y, by) {
                 continue;
             }
-            let Some((min_after, max_after)) = min_max_height(&band) else {
-                continue;
+            let id = &h.node.id;
+            let what = match h.child {
+                Some(child) => format!(": {id} clips {}", child.id),
+                None => format!(" on {id}"),
             };
-            let spread_after = max_after.rect.h - min_after.rect.h;
-            if spread_after <= opts.peer_asymmetry_px {
+            out.push(finding(
+                FindingKind::ContainerClip,
+                vp,
+                id,
+                h.child.map(|c| c.id.as_str()),
+                format!("{} container clip{what} (x:{}px, y:{}px)", novelty(prev.is_some()), h.x, h.y),
+                json!({
+                    "clipXPx": h.x,
+                    "clipYPx": h.y,
+                    "beforeClipXPx": bx,
+                    "beforeClipYPx": by,
+                    "reason": h.reason,
+                }),
+            ));
+        }
+    }
+
+    if on(FindingKind::GridRowCrush) {
+        let known: HashMap<&str, f64> =
+            grid_row_crushes(before, &limits).iter().map(|h| (h.node.id.as_str(), h.excess)).collect();
+        for h in grid_row_crushes(after, &limits) {
+            let prev = known.get(h.node.id.as_str()).copied();
+            if !regressed(prev, h.excess, opts) {
                 continue;
             }
+            out.push(finding(
+                FindingKind::GridRowCrush,
+                vp,
+                &h.node.id,
+                None,
+                format!(
+                    "{} grid row crush: {} exceeds {}px track by {}px",
+                    novelty(prev.is_some()), h.node.id, h.track, h.excess
+                ),
+                json!({
+                    "trackPx": h.track,
+                    "actualHeightPx": h.actual,
+                    "scrollHeightPx": h.scroll,
+                    "excessPx": h.excess,
+                    "beforeExcessPx": prev.unwrap_or(0.0),
+                }),
+            ));
+        }
+    }
 
-            let before_heights: Vec<f64> = band
-                .iter()
-                .filter_map(|n| before_map.get(n.id.as_str()).map(|b| b.rect.h))
-                .collect();
-            let spread_before = if before_heights.len() >= 2 {
-                let min_b = before_heights.iter().copied().fold(f64::INFINITY, f64::min);
-                let max_b = before_heights
-                    .iter()
-                    .copied()
-                    .fold(f64::NEG_INFINITY, f64::max);
-                max_b - min_b
-            } else {
-                0.0
-            };
-
-            if spread_before <= opts.align_before_tolerance_px
-                || spread_after - spread_before >= opts.noise_floor_px
-            {
-                out.push(Finding {
-                    kind: FindingKind::PeerAsymmetry,
-                    severity: Severity::Error,
-                    viewport_id: vp_id.to_string(),
-                    node_id: max_after.id.clone(),
-                    secondary_node_id: Some(min_after.id.clone()),
-                    message: format!(
-                        "New peer asymmetry in `{group}`: {:.1}px spread (`{}` {:.1}px vs `{}` {:.1}px; was {:.1}px)",
-                        spread_after,
-                        max_after.id,
-                        max_after.rect.h,
-                        min_after.id,
-                        min_after.rect.h,
-                        spread_before
-                    ),
-                    metrics: num_metrics([
-                        ("minHeightPx", min_after.rect.h),
-                        ("maxHeightPx", max_after.rect.h),
-                        ("spreadPx", spread_after),
-                        ("beforeSpreadPx", spread_before),
-                    ]),
-                });
+    if on(FindingKind::PeerAsymmetry) {
+        let pair = |a: &str, b: &str| {
+            if a < b { (a.to_string(), b.to_string()) } else { (b.to_string(), a.to_string()) }
+        };
+        let known: HashMap<_, _> = peer_asymmetries(before, &limits)
+            .iter()
+            .map(|h| ((h.group.to_string(), pair(&h.max.id, &h.min.id)), h.delta))
+            .collect();
+        for h in peer_asymmetries(after, &limits) {
+            let prev = known.get(&(h.group.to_string(), pair(&h.max.id, &h.min.id))).copied();
+            if !regressed(prev, h.delta, opts) {
+                continue;
             }
+            out.push(finding(
+                FindingKind::PeerAsymmetry,
+                vp,
+                &h.max.id,
+                Some(&h.min.id),
+                format!(
+                    "{} peer asymmetry: {} ({}px) vs {} ({}px), delta {}px",
+                    novelty(prev.is_some()), h.max.id, h.max_height, h.min.id, h.min_height, h.delta
+                ),
+                json!({
+                    "peerGroup": h.group,
+                    "maxHeightPx": h.max_height,
+                    "minHeightPx": h.min_height,
+                    "deltaPx": h.delta,
+                    "beforeDeltaPx": prev.unwrap_or(0.0),
+                }),
+            ));
+        }
+    }
+
+    if on(FindingKind::BreakpointOverflow) {
+        let known: HashMap<&str, f64> = horizontal_overflows(before, &limits)
+            .iter()
+            .map(|h| (h.node.id.as_str(), h.right.max(h.left)))
+            .collect();
+        for h in horizontal_overflows(after, &limits) {
+            let prev = known.get(h.node.id.as_str()).copied();
+            if !regressed(prev, h.right.max(h.left), opts) {
+                continue;
+            }
+            out.push(finding(
+                FindingKind::BreakpointOverflow,
+                vp,
+                &h.node.id,
+                None,
+                format!(
+                    "{} horizontal overflow on {} at {vp} (right {}px, left {}px)",
+                    novelty(prev.is_some()), h.node.id, h.right, h.left
+                ),
+                json!({
+                    "overflowRightPx": h.right,
+                    "overflowLeftPx": h.left,
+                    "beforeOverflowPx": prev.unwrap_or(0.0),
+                    "nodeRightPx": h.node_right,
+                    "nodeLeftPx": h.node_left,
+                    "viewportWidthPx": after.viewport_width_px,
+                }),
+            ));
         }
     }
 }
 
-fn detect_breakpoint_overflow_regressions(
-    vp_id: &str,
-    before: &SpatialSnapshot,
-    after: &SpatialSnapshot,
-    before_map: &HashMap<&str, &SpatialNode>,
-    opts: &DiffOptions,
-    out: &mut Vec<Finding>,
-) {
-    if after.viewport_width_px <= 0.0 {
-        return;
-    }
-    let before_vp_w = if before.viewport_width_px > 0.0 {
-        before.viewport_width_px
-    } else {
-        after.viewport_width_px
+fn novelty(existed: bool) -> &'static str {
+    if existed { "Worsened" } else { "New" }
+}
+
+fn regressed(before: Option<f64>, after: f64, opts: &DiffOptions) -> bool {
+    before.is_none_or(|b| after - b >= opts.noise_floor_px)
+}
+
+/// The same element observed in both snapshots.
+struct Matched<'a> {
+    id: &'a str,
+    before: Rect,
+    after: Rect,
+    grid_col: Option<i32>,
+    grid_row: Option<i32>,
+}
+
+/// In-flow siblings that kept the same parent in both snapshots, sorted by id
+/// (Intentionality Rule 1: same layout scope).
+fn matched_siblings<'a>(
+    before: &'a SpatialSnapshot,
+    after: &'a SpatialSnapshot,
+    limits: &Limits,
+) -> BTreeMap<&'a str, Vec<Matched<'a>>> {
+    let eligible = |n: &SpatialNode| {
+        !limits.ignores(n) && !n.is_floating && !n.is_popover && n.rect.w > 0.0 && n.rect.h > 0.0
     };
+    let before_by_id: HashMap<&str, &SpatialNode> =
+        before.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    // Last occurrence wins for duplicate ids, matching the JS `Map`.
+    let after_by_id: BTreeMap<&str, &SpatialNode> =
+        after.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
 
-    for node_after in &after.nodes {
-        if node_after.is_ignored(&opts.ignore_selectors)
-            || (node_after.rect.w <= 0.0 && node_after.rect.h <= 0.0)
-        {
+    let mut groups: BTreeMap<&str, Vec<Matched>> = BTreeMap::new();
+    for (id, a) in after_by_id {
+        let Some(&b) = before_by_id.get(id) else {
             continue;
-        }
-        let after_ov = (node_after.rect.right() - after.viewport_width_px)
-            .max(-node_after.rect.x)
-            .max(0.0);
-        if after_ov <= opts.overflow_tol_px {
+        };
+        let Some(parent) = a.parent_id.as_deref().filter(|p| !p.is_empty()) else {
             continue;
-        }
-
-        let before_ov = before_map.get(node_after.id.as_str()).map_or(0.0, |nb| {
-            (nb.rect.right() - before_vp_w).max(-nb.rect.x).max(0.0)
-        });
-
-        if before_ov <= opts.overflow_tol_px || after_ov - before_ov >= opts.noise_floor_px {
-            out.push(Finding {
-                kind: FindingKind::BreakpointOverflow,
-                severity: Severity::Error,
-                viewport_id: vp_id.to_string(),
-                node_id: node_after.id.clone(),
-                secondary_node_id: None,
-                message: format!(
-                    "New horizontal overflow on `{}` at `{vp_id}` ({:.1}px past {:.0}px viewport)",
-                    node_after.id, after_ov, after.viewport_width_px
-                ),
-                metrics: num_metrics([
-                    ("overflowPx", after_ov),
-                    ("beforeOverflowPx", before_ov),
-                    ("viewportWidthPx", after.viewport_width_px),
-                ]),
+        };
+        if b.parent_id.as_deref() == Some(parent) && eligible(a) && eligible(b) {
+            groups.entry(parent).or_default().push(Matched {
+                id,
+                before: b.rect,
+                after: a.rect,
+                grid_col: b.grid_col,
+                grid_row: b.grid_row,
             });
         }
     }
+    groups
 }
 
-#[inline]
-fn perp_overlap_ratio(a_start: f64, a_len: f64, b_start: f64, b_len: f64) -> f64 {
-    let overlap = ((a_start + a_len).min(b_start + b_len) - a_start.max(b_start)).max(0.0);
-    let denom = a_len.min(b_len).max(1.0);
-    overlap / denom
-}
-
-#[inline]
-fn canonical_pair(a: &str, b: &str) -> (String, String) {
-    if a <= b {
-        (a.to_string(), b.to_string())
+/// Positive when separated, negative by the overlap length when intersecting.
+fn edge_gap(a: (f64, f64), b: (f64, f64)) -> f64 {
+    if b.0 >= a.1 {
+        b.0 - a.1
+    } else if a.0 >= b.1 {
+        a.0 - b.1
     } else {
-        (b.to_string(), a.to_string())
+        a.0.max(b.0) - a.1.min(b.1)
+    }
+}
+
+fn overlap_ratio(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let overlap = (a.1.min(b.1) - a.0.max(b.0)).max(0.0);
+    overlap / (a.1 - a.0).min(b.1 - b.0).max(1.0)
+}
+
+fn span_x(r: Rect) -> (f64, f64) {
+    (r.x, r.right())
+}
+
+fn span_y(r: Rect) -> (f64, f64) {
+    (r.y, r.bottom())
+}
+
+fn compare_pair(
+    a: &Matched,
+    b: &Matched,
+    vp: &str,
+    opts: &DiffOptions,
+    check_gaps: bool,
+    check_alignment: bool,
+    out: &mut Vec<Finding>,
+) {
+    let gap_x = edge_gap(span_x(a.before), span_x(b.before));
+    let gap_y = edge_gap(span_y(a.before), span_y(b.before));
+    let shares_row = overlap_ratio(span_y(a.before), span_y(b.before)) >= opts.min_perp_overlap_ratio;
+    let shares_column = overlap_ratio(span_x(a.before), span_x(b.before)) >= opts.min_perp_overlap_ratio;
+
+    if check_gaps {
+        let axes = [
+            ("x", "Horizontal", gap_x, shares_row, edge_gap(span_x(a.after), span_x(b.after))),
+            ("y", "Vertical", gap_y, shares_column, edge_gap(span_y(a.after), span_y(b.after))),
+        ];
+        for (axis, label, before, neighbours, after) in axes {
+            let drop = before - after;
+            let collapsed = neighbours
+                && before >= opts.min_gap_before_px
+                && before <= opts.max_gap_proximity_px
+                && after >= 0.0
+                && (after < opts.min_gap_px
+                    || (drop > opts.noise_floor_px && after <= before * (1.0 - opts.gap_collapse_ratio)));
+            if !collapsed {
+                continue;
+            }
+            let (before, after) = (round2(before), round2(after));
+            out.push(finding(
+                FindingKind::GapCollapse,
+                vp,
+                a.id,
+                Some(b.id),
+                format!("{label} gap between {} and {} collapsed from {before}px to {after}px", a.id, b.id),
+                json!({ "axis": axis, "beforeGapPx": before, "afterGapPx": after, "dropPx": round2(drop) }),
+            ));
+        }
+    }
+
+    if !check_alignment {
+        return;
+    }
+    let distance = gap_x.max(0.0).hypot(gap_y.max(0.0));
+    let is_near = distance <= opts.align_max_distance_px && distance <= opts.max_gap_proximity_px;
+    // Sharing a grid line is intentional alignment at any distance.
+    let shares_grid_line = (a.grid_col.is_some() && a.grid_col == b.grid_col)
+        || (a.grid_row.is_some() && a.grid_row == b.grid_row);
+    if !is_near && !shares_grid_line {
+        return;
+    }
+    let edges: [(&str, bool, fn(Rect) -> f64); 4] = [
+        ("left", shares_column, |r| r.x),
+        ("right", shares_column, |r| r.right()),
+        ("top", shares_row, |r| r.y),
+        ("bottom", shares_row, |r| r.bottom()),
+    ];
+    let mut worst: Option<(&str, f64, f64, f64)> = None;
+    for (edge, applies, at) in edges {
+        let before = (at(a.before) - at(b.before)).abs();
+        let after = (at(a.after) - at(b.after)).abs();
+        let drift = after - before;
+        if applies
+            && before <= opts.align_before_tolerance_px
+            && after > opts.noise_floor_px
+            && drift > opts.noise_floor_px
+            && worst.is_none_or(|w| drift > w.3)
+        {
+            worst = Some((edge, before, after, drift));
+        }
+    }
+    if let Some((edge, before, after, drift)) = worst {
+        let (before, after, drift) = (round2(before), round2(after), round2(drift));
+        out.push(finding(
+            FindingKind::AlignmentDrift,
+            vp,
+            a.id,
+            Some(b.id),
+            format!(
+                "{edge} alignment between {} and {} drifted by {drift}px ({before}px -> {after}px)",
+                a.id, b.id
+            ),
+            json!({ "edge": edge, "beforeDeltaPx": before, "afterDeltaPx": after, "driftPx": drift }),
+        ));
     }
 }

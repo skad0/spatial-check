@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use serde::Deserialize;
 use spatial_check::{
     AuditOptions, DiffOptions, SpatialSnapshot, audit, diff, replay_recording,
+    validate_forbidden_text,
 };
 
 #[derive(Deserialize)]
@@ -62,6 +63,7 @@ fn run() -> Result<(), String> {
             let input = read_stdin()?;
             let req: AuditRequest = serde_json::from_str(&input)
                 .map_err(|e| format!("invalid audit request JSON: {e}"))?;
+            validate_forbidden_text(&req.options)?;
             let report = audit(&req.snapshots, &req.options);
             write_json(&report)
         }

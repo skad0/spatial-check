@@ -196,12 +196,9 @@ fn audit_detects_narrow_toolbar_container_clip_and_child_clip() {
 
     let report = audit(&[snapshot], &AuditOptions::default());
     assert!(!report.ok);
-    assert_eq!(report.findings.len(), 2);
-    assert!(report.findings.iter().all(|f| f.kind == FindingKind::ContainerClip));
-    assert!(report
-        .findings
-        .iter()
-        .any(|f| f.node_id == "toolbar" && f.secondary_node_id.is_none()));
+    // The clipped child explains the container's scroll overflow, so it is one finding, as in JS.
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].kind, FindingKind::ContainerClip);
     assert!(report
         .findings
         .iter()
@@ -770,6 +767,27 @@ fn diff_detects_horizontal_gap_collapse_horizontal_overlap_and_grid_col_drift() 
         .findings
         .iter()
         .any(|f| f.kind == FindingKind::AlignmentDrift && f.node_id == "g-bot"));
+}
+
+#[test]
+fn rule_filters_and_pattern_validation() {
+    let wide = leaf("wide", Some("root"), Rect::new(0.0, 0.0, 900.0, 40.0));
+    let snapshots = [snap("m", 390.0, 800.0, vec![wide])];
+    let run = |rules: &str| {
+        let opts: AuditOptions = serde_json::from_str(&format!(r#"{{"rules":{rules}}}"#)).unwrap();
+        audit(&snapshots, &opts).findings.len()
+    };
+    assert_eq!(run("null"), 1);
+    assert_eq!(run("[]"), 0);
+    assert_eq!(run(r#"["HORIZONTAL_OVERFLOW"]"#), 1);
+    assert_eq!(run(r#"{"HORIZONTAL_OVERFLOW":false}"#), 0);
+    assert_eq!(run(r#"{"CONTAINER_CLIP":false}"#), 1);
+
+    let lookahead = AuditOptions {
+        forbidden_text: vec!["id-(?!ok)".to_string()],
+        ..AuditOptions::default()
+    };
+    assert!(spatial_check::validate_forbidden_text(&lookahead).is_err());
 }
 
 #[test]

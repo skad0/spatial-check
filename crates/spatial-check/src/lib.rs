@@ -9,6 +9,7 @@
 //!   with symlink-safe atomic writes and path-traversal guards.
 
 pub mod audit;
+mod detect;
 pub mod diff;
 pub mod model;
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,11 +17,11 @@ pub mod recordings;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 
-pub use audit::audit;
+pub use audit::{audit, validate_forbidden_text};
 pub use diff::diff;
 pub use model::{
-    AuditOptions, DiffOptions, Finding, FindingKind, Rect, ReportMode, Severity, SpatialNode,
-    SpatialReport, SpatialSnapshot,
+    AuditOptions, DiffOptions, Finding, FindingKind, Rect, ReportMode, RuleFilter, Severity,
+    SpatialNode, SpatialReport, SpatialSnapshot,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use recordings::{
