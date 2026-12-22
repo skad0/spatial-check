@@ -188,6 +188,7 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
       ['closed drawer', '<aside style="position: fixed; top: 0; right: 0; width: 300px; height: 100%; transform: translateX(100%)"><p>x</p></aside>', []],
       ['half-open drawer', '<aside id="d" style="position: fixed; top: 0; right: 0; width: 300px; height: 100%; transform: translateX(50%)"></aside>', ['HORIZONTAL_OVERFLOW #d']],
       ['off-screen open menu', '<div id="m" role="menu" style="position: fixed; left: 2000px; width: 100px; height: 40px">x</div>', ['POPOVER_CLIP #m']],
+      ['native dialog past the viewport', '<dialog id="n" open style="position: fixed; margin: 0; left: 0; top: 700px; height: 300px"></dialog>', ['POPOVER_CLIP #n']],
       ['auto rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: auto auto } } }</style><div class="g"><div style="height: 9px; line-height: 40px">x</div><b>y</b></div>', []],
       ['fixed rows in @layer/@media', '<style>@layer a { @media (min-width: 1px) { .g { display: grid; grid-template-rows: repeat(2, 1rem) } } }</style><div class="g"><div id="c" style="height: 60px">x</div></div>', ['GRID_ROW_CRUSH #c']],
       ['named grid area', '<div style="display: grid; grid-template: \'a\' 20px \'b\' auto \'c\' auto"><div style="grid-row: a / c; height: 300px"></div></div>', []],

@@ -77,4 +77,10 @@ describe('Semantic assertions in real Chromium', () => {
         ['not see "Faded", "Gone", "Veiled", "Folded", "icon name"', true],
       ],
     ));
+
+  it('does not see a closed off-canvas drawer, and sees it once open', async () => {
+    const drawer = (style) => `<nav style="position: fixed; left: 0; top: 0; width: 200px; ${style}"><a href="#">Reports</a></nav><p>Page</p>`;
+    await check(drawer('transform: translateX(-100%)'), [['not see "Reports", link "Reports"', true], ['see "Page"', true]]);
+    await check(drawer(''), [['see link "Reports"', true]]);
+  });
 });

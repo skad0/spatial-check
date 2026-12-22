@@ -37,7 +37,7 @@ export function captureDomSnapshot(options = {}) {
     dialog: 'dialog', form: 'form', img: 'img', input: 'textbox', select: 'combobox', textarea: 'textbox',
   };
   const INTERACTIVE = 'button,a[href],input:not([type="hidden"]),select,textarea,[role="button"],[role="link"],[role="menuitem"],[role="tab"]';
-  const POPOVER = '[role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-spatial-popover]';
+  const POPOVER = '[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"],dialog[open],[role="tooltip"],[data-spatial-popover]';
 
   const round = (n) => Math.round(n * 100) / 100;
   const matches = (el, sel) => { try { return typeof el.matches === 'function' && el.matches(sel); } catch { return false; } };

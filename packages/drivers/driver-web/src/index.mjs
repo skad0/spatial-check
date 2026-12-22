@@ -72,7 +72,7 @@ export function captureSemanticTree() {
    * Visits an element and returns what it contributes to its ancestors: `text` is what a user sees,
    * `name` is what assistive technology reads (no aria-hidden content).
    */
-  const walk = (el, win, parentId, hiddenFromAt) => {
+  const walk = (el, win, parentId, hiddenFromAt, inFixed) => {
     const nothing = { text: '', name: '' };
     if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return nothing;
     const cs = win.getComputedStyle(el);
@@ -83,9 +83,14 @@ export function captureSemanticTree() {
 
     const tag = el.tagName.toLowerCase();
     const r = el.getBoundingClientRect();
+    const isAnchored = inFixed || cs.position === 'fixed';
+    // Fixed content outside the viewport cannot be scrolled to: a closed off-canvas drawer.
+    const isOffscreen =
+      isAnchored && win === window && r.width > 0 && r.height > 0 &&
+      (r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight);
     // `visibility` can be turned back on by a descendant, so only this element's own content is hidden.
-    const isShown = cs.visibility !== 'hidden' && cs.visibility !== 'collapse' && (isContents || r.width > 0 || r.height > 0);
-    const isAtHidden = hiddenFromAt || attr(el, 'aria-hidden') === 'true';
+    const isShown = !isOffscreen && cs.visibility !== 'hidden' && cs.visibility !== 'collapse' && (isContents || r.width > 0 || r.height > 0);
+    const isAtHidden = hiddenFromAt || attr(el, 'aria-hidden') === 'true' || (typeof el.hasAttribute === 'function' && el.hasAttribute('inert'));
     const role = roleOf(el, tag);
     const ariaName = authoredName(el, tag);
 
@@ -113,13 +118,13 @@ export function captureSemanticTree() {
         if (child.nodeType === 3) {
           if (cs.visibility !== 'hidden') add({ text: isShown ? child.nodeValue : '', name: child.nodeValue });
         } else {
-          add(walk(child, win, scopeId, isAtHidden));
+          add(walk(child, win, scopeId, isAtHidden, isAnchored));
         }
       }
       if (tag === 'iframe') {
         try {
           const doc = el.contentDocument;
-          if (doc && doc.body && el.contentWindow) add(walk(doc.body, el.contentWindow, scopeId, isAtHidden));
+          if (doc && doc.body && el.contentWindow) add(walk(doc.body, el.contentWindow, scopeId, isAtHidden, isAnchored));
         } catch {
           // Cross-origin iframe: not observable from this page.
         }
