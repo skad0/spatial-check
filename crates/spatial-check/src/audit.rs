@@ -18,12 +18,42 @@ use crate::model::{
     round2, sort_findings, viewport_label,
 };
 
+/// Escape a bare `{`, which JS regexes read as text and Rust's reject (e.g. `{{token}}`).
+fn escape_bare_braces(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len() + 4);
+    let mut rest = pattern;
+    while let Some(c) = rest.chars().next() {
+        let mut len = c.len_utf8();
+        if c == '\\' {
+            let escaped = rest[1..].chars().next();
+            len += escaped.map_or(0, char::len_utf8);
+            // `\p{..}`, `\u{..}` and `\x{..}` own their braces.
+            if matches!(escaped, Some('p' | 'P' | 'u' | 'x')) && rest[len..].starts_with('{') {
+                len += rest[len..].find('}').map_or(0, |end| end + 1);
+            }
+        } else if c == '{' {
+            let is_quantifier = rest.find('}').is_some_and(|end| {
+                let body = &rest[1..end];
+                body.starts_with(|d: char| d.is_ascii_digit())
+                    && body.chars().all(|d| d.is_ascii_digit() || d == ',')
+                    && body.matches(',').count() <= 1
+            });
+            if !is_quantifier {
+                out.push('\\');
+            }
+        }
+        out.push_str(&rest[..len]);
+        rest = &rest[len..];
+    }
+    out
+}
+
 /// Reject `forbiddenText` patterns this engine cannot run. [`audit`] treats such patterns as
 /// literal text, which would silently match nothing, so callers taking patterns from another
 /// language should check first.
 pub fn validate_forbidden_text(opts: &AuditOptions) -> Result<(), String> {
     for pattern in &opts.forbidden_text {
-        if let Err(err) = Regex::new(pattern) {
+        if let Err(err) = Regex::new(&escape_bare_braces(pattern)) {
             let reason = err.to_string();
             let last = reason.lines().last().unwrap_or("invalid regex");
             return Err(format!("unsupported forbiddenText pattern `{pattern}`: {last}"));
@@ -33,7 +63,7 @@ pub fn validate_forbidden_text(opts: &AuditOptions) -> Result<(), String> {
 }
 
 fn compile(pattern: &str) -> Regex {
-    Regex::new(pattern)
+    Regex::new(&escape_bare_braces(pattern))
         .unwrap_or_else(|_| Regex::new(&regex::escape(pattern)).expect("escaped literal compiles"))
 }
 

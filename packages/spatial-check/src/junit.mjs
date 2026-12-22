@@ -38,7 +38,7 @@ function formatFindingBody(f, prefix = '') {
   return lines.join('\n');
 }
 
-function buildSuiteForReport(report, suiteName, classname, extraDiffReport = null, extraMismatches = null) {
+function buildSuiteForReport(report, suiteName, classname, extraDiffReport = null, extraMismatches = null, recordedFailures = null) {
   const auditFindings = Array.isArray(report?.findings) ? report.findings : [];
   const diffFindings = Array.isArray(extraDiffReport?.findings) ? extraDiffReport.findings : [];
 
@@ -115,6 +115,18 @@ function buildSuiteForReport(report, suiteName, classname, extraDiffReport = nul
     caseXml.push('    </testcase>');
   }
 
+  if (Array.isArray(recordedFailures) && recordedFailures.length > 0) {
+    tests++;
+    failures++;
+    caseXml.push(`    <testcase classname="${escapeXmlAttr(classname)}" name="recordedFailures" time="0.000">`);
+    for (const f of recordedFailures) {
+      caseXml.push(
+        `      <failure type="${escapeXmlAttr(f.kind)}" message="${escapeXmlAttr(f.message)}">${escapeXml(f.message)}</failure>`,
+      );
+    }
+    caseXml.push('    </testcase>');
+  }
+
   const out = [];
   out.push(
     `  <testsuite name="${escapeXmlAttr(suiteName)}" tests="${tests}" failures="${failures}" errors="0" skipped="0" time="${formatSeconds(totalMs)}">`,
@@ -142,6 +154,7 @@ export function formatJunitXml(report, options = {}) {
         baseName,
         step?.diff || null,
         step?.mismatches || null,
+        step?.failures || null,
       );
       suites.push(suite);
     }

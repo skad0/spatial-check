@@ -43,6 +43,20 @@ export function formatReport(report) {
   return lines.join('\n');
 }
 
+/** Details for every failing step of a replayed recording, one block per step. */
+export function formatReplayFailures(result) {
+  return result.steps
+    .filter((s) => !s.ok)
+    .map((s) => {
+      const lines = [`Step "${s.name}":`, formatReport(s.audit)];
+      if (s.diff && !s.diff.ok) lines.push(formatReport(s.diff));
+      for (const f of s.failures || []) lines.push(`[${f.kind}] ${f.message}`);
+      for (const m of s.mismatches || []) lines.push(m);
+      return lines.join('\n');
+    })
+    .join('\n\n');
+}
+
 export function formatCompactForAgent(report, maxFindings = 12) {
   if (!report) return JSON.stringify({ ok: false, error: 'empty report' });
   const all = Array.isArray(report.findings) ? report.findings : [];

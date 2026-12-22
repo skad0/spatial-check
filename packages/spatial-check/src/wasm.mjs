@@ -28,8 +28,7 @@ function resolveWasmPath(customPath) {
 const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
 
 /**
- * Translate a JS pattern into Rust `regex` syntax. Rust rejects a bare `{` that JS reads as text,
- * and takes flags inline. Constructs Rust lacks (lookaround, backreferences) are left as they are,
+ * Translate a JS pattern into Rust `regex` syntax, where flags are inline. Constructs Rust lacks (lookaround, backreferences) are left as they are,
  * so the engine rejects them instead of silently matching nothing.
  */
 function toRustPattern(item) {
@@ -46,10 +45,7 @@ function toRustPattern(item) {
       return source.replace(ESCAPE_RE, '\\$&'); // JS falls back to a literal match here too
     }
   }
-  const body = source.replace(/\\(?:[pP]\{[^}]*\}|u\{[^}]*\}|x\{[^}]*\}|[\s\S])|\{(?!\d+(?:,\d*)?\})/g, (m) =>
-    m === '{' ? '\\{' : m,
-  );
-  return flags ? `(?${flags})${body}` : body;
+  return flags ? `(?${flags})${source}` : source;
 }
 
 function describePattern(item) {

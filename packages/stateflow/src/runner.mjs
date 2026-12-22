@@ -18,7 +18,8 @@ function compileForbiddenList(list) {
   return (list || []).map((entry) => {
     if (typeof entry === 'string' || entry instanceof RegExp) return entry;
     if (entry.pattern) return new RegExp(entry.pattern, entry.flags || '');
-    return entry.literal || '';
+    // Literals are matched as text: `forbid "$5 (off)"` must not be read as a regex.
+    return entry.literal ? new RegExp(entry.literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : '';
   }).filter(Boolean);
 }
 
@@ -146,7 +147,9 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
       recordingSteps.push({
         name: `${run.name}:${stateDef.name}`,
         snapshots,
-        ...(diffReport ? { diffFromPrev: true } : {}),
+        rules: auditOpts,
+        ...(diffReport ? { diffFromPrev: true, diffRules: stateDef.diffRules } : {}),
+        failures: semanticResult.failures,
       });
     }
     prevSnapshots = needsDiffSnapshots ? snapshots : null;

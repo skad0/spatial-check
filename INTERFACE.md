@@ -117,4 +117,7 @@ The Rust/WASM engine rejects `forbiddenText` patterns that use lookaround or bac
 
 ### Unified Recording Layout (`saveRecording` / `replayRecording`)
 - `blobs/<sha256>.json` — content-addressed UTF-8 JSON for each `SpatialSnapshot` (written atomically via temp-file + `fsync` + `rename` with symlink guards).
-- `journey.json` — manifest with `{ schemaVersion: 1, name, createdAt?, description?, rules?, steps: [{ name, snapshotHashes, diffFromPrev?, expectedFindings? }] }`. Both JS and Rust also accept legacy aliases (`version`, `id`, `auditOptions`, `snapshotBlobs`, and extensionless `blobs/<sha256>`) on read.
+- `journey.json` — manifest with `{ schemaVersion: 1, name, createdAt?, description?, rules?, steps: [{ name, snapshotHashes, diffFromPrev?, expectedFindings?, rules?, diffRules?, failures? }] }`. Both JS and Rust also accept legacy aliases (`version`, `id`, `auditOptions`, `snapshotBlobs`, and extensionless `blobs/<sha256>`) on read.
+  - `rules` on a step replaces the manifest's `rules`; `diffRules` lists the `diff()` kinds checked against the previous step.
+  - `failures: [{ kind, message }]` holds failures seen live that snapshots cannot reproduce (semantic assertions, actions). A step with any `failures` fails on replay.
+  - A regex in `forbiddenText` is stored as `{ pattern, flags }`.

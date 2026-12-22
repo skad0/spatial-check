@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::audit::audit;
-use crate::model::{AuditOptions, Finding, FindingKind, Severity, SpatialSnapshot};
+use crate::audit::{audit, validate_forbidden_text};
+use crate::diff::diff;
+use crate::model::{AuditOptions, DiffOptions, Finding, FindingKind, RuleFilter, Severity, SpatialSnapshot};
 
 const MANIFEST_VERSION: u32 = 1;
 const MANIFEST_FILE: &str = "journey.json";
@@ -91,6 +92,14 @@ pub struct RecordedJourney {
     pub steps: Vec<RecordedStep>,
 }
 
+/// A failure observed live that snapshots cannot reproduce (semantic assertion, action).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedFailure {
+    pub kind: String,
+    pub message: String,
+}
+
 /// On-disk step entry referencing content-addressed snapshot blobs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +109,17 @@ pub struct RecordedStepManifest {
     pub snapshot_blobs: Vec<String>,
     #[serde(default)]
     pub expected_findings: Vec<Finding>,
+    /// Compare with the previous step using [`diff`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diff_from_prev: bool,
+    /// Replaces the manifest's options for this step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<AuditOptions>,
+    /// Diff kinds to check; all when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_rules: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<RecordedFailure>,
 }
 
 /// On-disk `journey.json` manifest (unified v1 schema shared with JS).
@@ -136,6 +156,10 @@ pub struct StepReplayResult {
     pub actual_count: usize,
     pub actual_findings: Vec<Finding>,
     pub mismatches: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diff_findings: Vec<Finding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<RecordedFailure>,
 }
 
 /// Full offline replay result returned by [`replay_recording`].
@@ -203,6 +227,10 @@ pub fn save_recording(
             name: step.name.clone(),
             snapshot_blobs,
             expected_findings: step.expected_findings.clone(),
+            diff_from_prev: false,
+            rules: None,
+            diff_rules: None,
+            failures: Vec::new(),
         });
     }
 
@@ -244,6 +272,7 @@ pub fn replay_recording(dir: &Path) -> Result<ReplayRecordingResult, RecordingEr
     ensure_not_symlink(&blobs_dir)?;
 
     let mut step_results = Vec::with_capacity(manifest.steps.len());
+    let mut previous: Option<Vec<SpatialSnapshot>> = None;
     for step in &manifest.steps {
         let mut snapshots = Vec::with_capacity(step.snapshot_blobs.len());
         for sha in &step.snapshot_blobs {
@@ -256,9 +285,18 @@ pub fn replay_recording(dir: &Path) -> Result<ReplayRecordingResult, RecordingEr
             snapshots.push(snap);
         }
 
-        let report = audit(&snapshots, &manifest.audit_options);
+        let options = step.rules.as_ref().unwrap_or(&manifest.audit_options);
+        validate_forbidden_text(options).map_err(RecordingError::InvalidInput)?;
+        let report = audit(&snapshots, options);
         let mismatches = diff_expected_findings(&step.expected_findings, &report.findings);
-        let passed = mismatches.is_empty();
+        let diff_findings = match &previous {
+            Some(before) if step.diff_from_prev => {
+                diff(before, &snapshots, &diff_options(options, step.diff_rules.as_ref())).findings
+            }
+            _ => Vec::new(),
+        };
+        let passed = mismatches.is_empty() && diff_findings.is_empty() && step.failures.is_empty();
+        previous = Some(snapshots);
 
         step_results.push(StepReplayResult {
             name: step.name.clone(),
@@ -267,6 +305,8 @@ pub fn replay_recording(dir: &Path) -> Result<ReplayRecordingResult, RecordingEr
             actual_count: report.findings.len(),
             actual_findings: report.findings,
             mismatches,
+            diff_findings,
+            failures: step.failures.clone(),
         });
     }
 
@@ -276,6 +316,21 @@ pub fn replay_recording(dir: &Path) -> Result<ReplayRecordingResult, RecordingEr
         passed,
         steps: step_results,
     })
+}
+
+/// Carry a step's audit thresholds over to its diff.
+fn diff_options(audit: &AuditOptions, kinds: Option<&Vec<String>>) -> DiffOptions {
+    DiffOptions {
+        noise_floor_px: audit.noise_floor_px,
+        overlap_floor_px: audit.overlap_floor_px,
+        clip_tol_px: audit.clip_tol_px,
+        overflow_tol_px: audit.tolerance_px,
+        peer_asymmetry_px: audit.peer_asymmetry_px,
+        ignore_ids: audit.ignore_ids.clone(),
+        ignore_selectors: audit.ignore_selectors.clone(),
+        rules: kinds.map(|k| RuleFilter::Only(k.clone())).or_else(|| audit.rules.clone()),
+        ..DiffOptions::default()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { formatHtmlReport, formatJunitXml, formatReport, formatSarif, replayRecording } from '@spatial-check/core';
+import { formatHtmlReport, formatJunitXml, formatReplayFailures, formatSarif, replayRecording } from '@spatial-check/core';
 import { formatStateflowHtmlReport } from './html.mjs';
 import { formatStateflowJunitXml } from './junit.mjs';
 import { startStateflowMcpServer } from './mcp.mjs';
@@ -223,19 +223,15 @@ export async function runStateflowCli(argv, io = {}) {
           name: result.name,
           blobs: result.verifiedBlobs,
           totalFindings: result.totalFindings,
+          totalFailures: result.totalFailures,
           ms: result.durationMs,
         }) + '\n',
       );
     } else {
       stdout.write(
-        `stateflow [replay] ${result.ok ? 'PASS' : 'FAIL'} — ${result.name} (${result.steps.length} step(s), ${result.verifiedBlobs} SHA-256 blob(s), ${result.totalFindings} finding(s), ${result.durationMs}ms)\n`,
+        `stateflow [replay] ${result.ok ? 'PASS' : 'FAIL'} — ${result.name} (${result.steps.length} step(s), ${result.verifiedBlobs} SHA-256 blob(s), ${result.totalFindings} finding(s), ${result.totalFailures} recorded failure(s), ${result.durationMs}ms)\n`,
       );
-      for (const s of result.steps) {
-        if (!s.ok) {
-          stdout.write(`\nStep "${s.name}":\n${formatReport(s.audit)}\n`);
-          if (s.diff && !s.diff.ok) stdout.write(`${formatReport(s.diff)}\n`);
-        }
-      }
+      if (!result.ok) stdout.write(`\n${formatReplayFailures(result)}\n`);
     }
     return result.ok ? 0 : 1;
   }

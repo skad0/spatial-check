@@ -25,7 +25,7 @@ pub use model::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use recordings::{
-    RecordedJourney, RecordedJourneyManifest, RecordedStep, RecordedStepManifest, RecordingError,
+    RecordedFailure, RecordedJourney, RecordedJourneyManifest, RecordedStep, RecordedStepManifest, RecordingError,
     ReplayRecordingResult, SaveRecordingResult, StepReplayResult, replay_recording,
     save_recording, sha256_hex,
 };

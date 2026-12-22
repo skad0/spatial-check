@@ -85,6 +85,16 @@ function canonicalJson(value) {
   return JSON.stringify(value, null, 2) + '\n';
 }
 
+/** JSON-safe audit/diff options: a RegExp would otherwise serialize as `{}` and match nothing on replay. */
+function serializeRules(rules) {
+  if (!rules?.forbiddenText) return rules;
+  const list = Array.isArray(rules.forbiddenText) ? rules.forbiddenText : [rules.forbiddenText];
+  return {
+    ...rules,
+    forbiddenText: list.map((p) => (p instanceof RegExp ? { pattern: p.source, flags: p.flags.replace(/[gy]/g, '') } : p)),
+  };
+}
+
 function findingSignature(f) {
   return `${f.viewportId || ''}|${f.kind}|${f.severity || 'error'}|${f.nodeId || ''}|${f.secondaryNodeId || ''}`;
 }
@@ -152,6 +162,9 @@ export function saveRecording(dir, journey) {
       name: step.name || `step-${manifestSteps.length + 1}`,
       snapshotHashes,
       ...(step.diffFromPrev ? { diffFromPrev: true } : {}),
+      ...(step.rules ? { rules: serializeRules(step.rules) } : {}),
+      ...(Array.isArray(step.diffRules) ? { diffRules: step.diffRules } : {}),
+      ...(step.failures?.length ? { failures: step.failures.map(({ kind, message }) => ({ kind, message })) } : {}),
       ...(Array.isArray(step.expectedFindings) ? { expectedFindings: step.expectedFindings } : {}),
     });
   }
@@ -163,7 +176,7 @@ export function saveRecording(dir, journey) {
     createdAt: journey?.createdAt || new Date().toISOString(),
     ...(journey?.url ? { url: journey.url } : {}),
     ...(journey?.description ? { description: journey.description } : {}),
-    ...(rules ? { rules } : {}),
+    ...(rules ? { rules: serializeRules(rules) } : {}),
     steps: manifestSteps,
   };
 
@@ -197,10 +210,11 @@ export function replayRecording(dir, options = {}) {
     throw new Error(`Invalid journey.json manifest in ${rootDir}`);
   }
 
-  const mergedRules = { ...(manifest.rules || manifest.auditOptions || {}), ...(options || {}) };
+  const manifestRules = manifest.rules || manifest.auditOptions || {};
   const steps = [];
   let prevSnapshots = null;
   let totalFindings = 0;
+  let totalFailures = 0;
   let allOk = true;
   let verifiedBlobs = 0;
 
@@ -236,13 +250,18 @@ export function replayRecording(dir, options = {}) {
       snapshots.push(JSON.parse(raw));
     }
 
-    const auditReport = audit(snapshots, mergedRules);
-    const diffReport = stepDef.diffFromPrev && prevSnapshots ? diff(prevSnapshots, snapshots, mergedRules) : null;
+    // A step's own `rules` replace the manifest's, and `diffRules` select the diff kinds.
+    const stepRules = { ...(stepDef.rules || manifestRules), ...(options || {}) };
+    const auditReport = audit(snapshots, stepRules);
+    const diffRules = Array.isArray(stepDef.diffRules) ? { ...stepRules, rules: stepDef.diffRules } : stepRules;
+    const diffReport = stepDef.diffFromPrev && prevSnapshots ? diff(prevSnapshots, snapshots, diffRules) : null;
+    // Failures seen live that geometry alone cannot re-check (semantic assertions, actions).
+    const failures = Array.isArray(stepDef.failures) ? stepDef.failures : [];
     const hasExpected = Array.isArray(stepDef.expectedFindings);
     const mismatches = hasExpected ? compareExpectedFindings(stepDef.expectedFindings, auditReport.findings) : [];
-    const stepOk = hasExpected
-      ? mismatches.length === 0 && (!diffReport || diffReport.ok)
-      : auditReport.ok && (!diffReport || diffReport.ok);
+    const auditOk = hasExpected ? mismatches.length === 0 : auditReport.ok;
+    const stepOk = auditOk && (!diffReport || diffReport.ok) && failures.length === 0;
+    totalFailures += failures.length;
     if (!stepOk) allOk = false;
     totalFindings += auditReport.findings.length + (diffReport ? diffReport.findings.length : 0);
 
@@ -253,6 +272,7 @@ export function replayRecording(dir, options = {}) {
       audit: auditReport,
       ...(diffReport ? { diff: diffReport } : {}),
       ...(hasExpected ? { mismatches } : {}),
+      ...(failures.length > 0 ? { failures } : {}),
     });
     prevSnapshots = snapshots;
   }
@@ -263,6 +283,7 @@ export function replayRecording(dir, options = {}) {
     dir: rootDir,
     verifiedBlobs,
     totalFindings,
+    totalFailures,
     durationMs: roundPx(performance.now() - t0),
     steps,
   };

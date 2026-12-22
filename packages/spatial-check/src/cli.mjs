@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { audit, roundPx } from './audit.mjs';
 import { diff } from './diff.mjs';
-import { formatCompactForAgent, formatReport } from './format.mjs';
+import { formatCompactForAgent, formatReplayFailures, formatReport } from './format.mjs';
 import { formatHtmlReport } from './html.mjs';
 import { formatJunitXml } from './junit.mjs';
 import { startMcpServer } from './mcp.mjs';
@@ -322,21 +322,17 @@ export async function runCli(argv, io = {}) {
           name: result.name,
           blobs: result.verifiedBlobs,
           totalFindings: result.totalFindings,
+          totalFailures: result.totalFailures,
           ms: result.durationMs,
-          steps: result.steps.map((s) => ({ name: s.name, ok: s.ok, findings: s.audit.findings.length })),
+          steps: result.steps.map((s) => ({ name: s.name, ok: s.ok, findings: s.audit.findings.length, ...(s.failures ? { failures: s.failures } : {}) })),
         }) + '\n',
       );
     } else {
       const status = result.ok ? 'PASS' : 'FAIL';
       stdout.write(
-        `spatial-check [replay] ${status} — ${result.name} (${result.steps.length} step(s), ${result.verifiedBlobs} verified SHA-256 blob(s), ${result.totalFindings} finding(s), ${result.durationMs}ms)\n`,
+        `spatial-check [replay] ${status} — ${result.name} (${result.steps.length} step(s), ${result.verifiedBlobs} verified SHA-256 blob(s), ${result.totalFindings} finding(s), ${result.totalFailures} recorded failure(s), ${result.durationMs}ms)\n`,
       );
-      for (const s of result.steps) {
-        if (!s.ok) {
-          stdout.write(`\nStep "${s.name}":\n${formatReport(s.audit)}\n`);
-          if (s.diff && !s.diff.ok) stdout.write(`${formatReport(s.diff)}\n`);
-        }
-      }
+      if (!result.ok) stdout.write(`\n${formatReplayFailures(result)}\n`);
     }
     return result.ok ? 0 : 1;
   }

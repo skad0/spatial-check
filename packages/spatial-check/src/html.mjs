@@ -577,9 +577,10 @@ export function formatHtmlReport(report, options = {}) {
           `<span>${escapeHtml(step.name || `step-${idx + 1}`)}</span>` +
           `<span class="sub">(${stepFindings.length} finding(s), ${stepSnaps.length} viewport(s))</span></summary>`,
       );
-      if (Array.isArray(step.mismatches) && step.mismatches.length > 0) {
+      const notes = [...(step.mismatches || []), ...(step.failures || []).map((f) => `[${f.kind}] ${f.message}`)];
+      if (notes.length > 0) {
         out.push('<ul class="mismatch-list">');
-        for (const m of step.mismatches) out.push(`<li>${escapeHtml(m)}</li>`);
+        for (const note of notes) out.push(`<li>${escapeHtml(note)}</li>`);
         out.push('</ul>');
       }
       if (stepSnaps.length > 0) {

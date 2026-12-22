@@ -418,6 +418,30 @@ impl SpatialReport {
     }
 }
 
+fn deserialize_patterns<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Pattern {
+        Text(String),
+        Regex {
+            pattern: String,
+            #[serde(default)]
+            flags: String,
+        },
+    }
+    let patterns = Vec::<Pattern>::deserialize(de)?;
+    Ok(patterns
+        .into_iter()
+        .map(|p| match p {
+            Pattern::Text(text) => text,
+            Pattern::Regex { pattern, flags } => {
+                let flags: String = flags.chars().filter(|c| "ims".contains(*c)).collect();
+                if flags.is_empty() { pattern } else { format!("(?{flags}){pattern}") }
+            }
+        })
+        .collect())
+}
+
 /// Options for single-state [`crate::audit`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -434,7 +458,8 @@ pub struct AuditOptions {
     pub peer_asymmetry_px: f64,
     #[serde(default)]
     pub min_target_px: Option<f64>,
-    #[serde(default)]
+    /// Regex patterns. JSON also accepts `{ pattern, flags }`, the wire form of a JS RegExp.
+    #[serde(default, deserialize_with = "deserialize_patterns")]
     pub forbidden_text: Vec<String>,
     /// Exact node ids to skip.
     #[serde(default)]

@@ -90,7 +90,7 @@ export interface AuditOptions {
   noiseFloorPx?: number;
   peerAsymmetryPx?: number;
   minTargetPx?: number | boolean | null;
-  forbiddenText?: Array<RegExp | string> | RegExp | string | null;
+  forbiddenText?: Array<RegExp | string | { pattern: string; flags?: string }> | RegExp | string | null;
   rules?: FindingKind[] | Partial<Record<FindingKind, boolean>> | null;
   ignoreIds?: string[] | null;
 }
@@ -155,6 +155,8 @@ export interface JourneyStepResult {
   snapshots: SpatialSnapshot[];
   audit: SpatialReport;
   diff?: SpatialReport;
+  mismatches?: string[];
+  failures?: RecordedFailure[];
 }
 
 export interface JourneyResult {
@@ -162,6 +164,12 @@ export interface JourneyResult {
   steps: JourneyStepResult[];
   totalFindings: number;
   durationMs: number;
+}
+
+/** A failure observed live that cannot be recomputed from snapshots (semantic assertion, action). */
+export interface RecordedFailure {
+  kind: string;
+  message: string;
 }
 
 export interface RecordingBundle {
@@ -174,6 +182,9 @@ export interface RecordingBundle {
     name: string;
     snapshots: SpatialSnapshot[];
     diffFromPrev?: boolean;
+    rules?: AuditOptions;
+    diffRules?: DiffFindingKind[];
+    failures?: RecordedFailure[];
   }>;
 }
 
@@ -191,6 +202,7 @@ export interface ReplayResult {
   dir: string;
   verifiedBlobs: number;
   totalFindings: number;
+  totalFailures: number;
   durationMs: number;
   steps: JourneyStepResult[];
 }
@@ -228,6 +240,8 @@ export interface SarifReportOptions {
 export const SPATIAL_SARIF_RULES: ReadonlyArray<Record<string, unknown>>;
 
 export function formatReport(report: SpatialReport): string;
+/** Details for every failing step of a replayed recording. */
+export function formatReplayFailures(result: ReplayResult): string;
 export function formatCompactForAgent(report: SpatialReport, maxFindings?: number): string;
 export function formatHtmlReport(report: SpatialReport | ReplayResult | JourneyResult, options?: HtmlReportOptions): string;
 export function formatJunitXml(report: SpatialReport | ReplayResult | JourneyResult, options?: JunitReportOptions): string;

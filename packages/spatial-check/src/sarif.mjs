@@ -266,14 +266,17 @@ export function formatSarif(report, options = {}) {
       for (const f of step?.diff?.findings || []) {
         results.push(buildFindingResult(f, { isDiff: true, stepName, artifactUri, rules, ruleIndexMap }));
       }
-      for (const mismatch of step?.mismatches || []) {
-        const ruleId = 'EXPECTED_FINDINGS_MISMATCH';
+      const stepIssues = [
+        ...(step?.mismatches || []).map((message) => ({ kind: 'EXPECTED_FINDINGS_MISMATCH', message })),
+        ...(step?.failures || []),
+      ];
+      for (const { kind: ruleId, message } of stepIssues) {
         const ruleIndex = ensureRule(rules, ruleIndexMap, ruleId);
         results.push({
           ruleId,
           ruleIndex,
           level: 'error',
-          message: { text: `[${stepName}] ${mismatch}` },
+          message: { text: `[${stepName}] ${message}` },
           locations: [
             {
               physicalLocation: {
@@ -290,7 +293,7 @@ export function formatSarif(report, options = {}) {
             },
           ],
           partialFingerprints: {
-            primaryLocationLineHash: computeSarifFingerprint([ruleId, stepName, mismatch]),
+            primaryLocationLineHash: computeSarifFingerprint([ruleId, stepName, message]),
           },
           properties: { step: stepName },
         });
