@@ -29,7 +29,7 @@ Everything meets at the **snapshot**: a list of elements with their boxes and a 
 
 The [decision registry](docs/decisions/DECISIONS.md) has the full list.
 
-**Measure, don't compare pictures.** A rule can say what is wrong and by how many pixels, needs no baseline, and gives the same answer on every machine.
+**Measure, don't compare pictures.** A rule can say what is wrong and by how many pixels, and needs no baseline. The same layout always gives the same answer.
 
 **JavaScript is the reference engine (`D-008`).** Rust ports it function by function. `engine-parity.test.mjs` runs both on random layouts and requires identical reports, so any change to a rule lands in both. The JS engine is used by default because snapshots start out as JS objects.
 

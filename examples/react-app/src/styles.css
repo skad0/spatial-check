@@ -356,6 +356,8 @@ legend {
 }
 
 .brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 1.0625rem;
   font-weight: 700;
 }
@@ -733,12 +735,14 @@ dialog.drawer[open] {
   }
 
   .topbar-inner {
-    gap: 12px;
+    gap: 10px;
     padding: 0 14px;
   }
 
+  /* System fonts differ in width, so the name gives way before the buttons do. */
   .brand {
     flex: 1;
+    min-width: 0;
   }
 
   .topbar .btn {

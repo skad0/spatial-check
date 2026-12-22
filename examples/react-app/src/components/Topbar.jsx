@@ -31,8 +31,10 @@ export default function Topbar({ path, navigate, planName, onUpgrade, onInvite, 
   return (
     <header className="topbar" data-testid="topbar">
       <div className="topbar-inner">
-        <button type="button" className="btn nav-toggle" aria-expanded={isNavOpen} onClick={() => setNavOpen(true)}>
-          Menu
+        <button type="button" className="btn nav-toggle" aria-label="Menu" aria-expanded={isNavOpen} onClick={() => setNavOpen(true)}>
+          <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M0 1h18M0 7h18M0 13h18" />
+          </svg>
         </button>
         <div className="brand">
           <span className="brand-name">PulseBoard</span>

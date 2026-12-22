@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@spatial-check/core)](https://www.npmjs.com/package/@spatial-check/core)
 [![crates.io](https://img.shields.io/crates/v/spatial-check)](https://crates.io/crates/spatial-check)
 
-Find broken layouts by measuring them. spatial-check reads the position and size of every element on a page and reports what is wrong: content past the edge of a phone screen, a menu cut off by its container, two cards on top of each other. There are no baseline images to approve, and fonts or anti-aliasing cannot make a test fail.
+Find broken layouts by measuring them. spatial-check reads the position and size of every element on a page and reports what is wrong: content past the edge of a phone screen, a menu cut off by its container, two cards on top of each other. There are no baseline images to approve, and nothing fails because a pixel was rendered differently.
 
 Stateflow builds on it. You describe your app's states in a short `.ui` file, and it visits all of them at every screen size and checks each one.
 

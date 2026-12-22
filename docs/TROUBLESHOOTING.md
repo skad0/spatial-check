@@ -29,6 +29,10 @@ Check the [list of limits](../README.md#what-it-does-not-catch). The usual cause
 
 The target was not found, or stayed disabled or covered, for 10 seconds. `click "Save"` takes the first match by role (button, menu item, link, tab) and then by text, and matches part of a name. Be specific when names overlap: `click button "Save changes"`.
 
+## It passes on my machine and fails in CI
+
+Usually fonts. `system-ui` is a wider font on Linux than on macOS, so text that just fits on your screen can overflow in CI. That is a real defect: some of your users have that font too. Leave room for wider text, let it shrink or wrap, or load a web font so everyone gets the same one.
+
 ## Results differ between runs
 
 - **Data.** Seed it in a [hook](SPEC_LANGUAGE.md#hooks) so every run starts the same.
