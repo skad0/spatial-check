@@ -18,7 +18,7 @@ import { formatStateflowSarif } from './sarif.mjs';
 const USAGE = `stateflow — Declarative .ui state-based testing & visual verification
 
 Usage:
-  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
+  stateflow run <spec.ui> [--strategy smart|all-paths|explicit|fuzz] [--flow <name>] [--fuzz <N>] [--seed <S>] [--expand-aliases] [--base-url <url>] [--cdp <url>] [--hooks <file.mjs>] [--action-timeout <ms>] [--screenshots] [--screenshot-dir <dir>] [--record <dir>] [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
   stateflow graph <spec.ui> [--mermaid|--ir|--plan] [--strategy smart|all-paths|explicit|fuzz] [--expand-aliases]
   stateflow validate <spec.ui> [--json]
   stateflow replay <dir> [--json|--compact] [--html <out.html>] [--junit <out.xml>] [--sarif <out.sarif>]
@@ -36,6 +36,7 @@ const COMMAND_FLAGS = {
     'base-url': 'text',
     cdp: 'text',
     hooks: 'file',
+    'action-timeout': 'number',
     screenshots: 'bool',
     'screenshot-dir': 'file',
     record: 'file',
@@ -188,7 +189,10 @@ export async function runStateflowCli(argv, io = {}) {
       hooks = mod.default || mod.hooks || mod;
     }
 
-    const driver = await driverFactory({ cdpUrl: flags.cdp });
+    const driver = await driverFactory({
+      cdpUrl: flags.cdp,
+      ...(flags['action-timeout'] ? { actionTimeoutMs: Number(flags['action-timeout']) } : {}),
+    });
     const result = await runStateflow(ir, driver, {
       strategy,
       flowName: flags.flow,

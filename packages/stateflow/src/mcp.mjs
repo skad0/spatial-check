@@ -56,7 +56,8 @@ export const STATEFLOW_MCP_TOOLS = [
         strategy: { type: 'string', enum: ['smart', 'all-paths', 'explicit', 'fuzz'], description: 'Planning strategy (default: smart)' },
         flowName: { type: 'string', description: 'Flow name when strategy=explicit' },
         fuzzSteps: { type: 'number', description: 'Number of random steps when strategy=fuzz' },
-        seed: { type: 'number', description: 'Deterministic PRNG seed for fuzz mode' },
+        actionTimeoutMs: { type: 'number', description: 'How long to wait for each action target (default: 10000)' },
+          seed: { type: 'number', description: 'Deterministic PRNG seed for fuzz mode' },
         screenshots: { type: 'boolean', description: 'Capture screenshots on every state (default: failure & opt-in only)' },
         screenshotDir: { type: 'string', description: 'Directory for captured screenshots' },
         recordDir: { type: 'string', description: 'Optional directory to save SHA-256 offline recording' },
@@ -126,7 +127,10 @@ export function createStateflowMcpHandler(options = {}) {
       if (name === 'stateflow_run') {
         const ir = loadIrFromArgs(args);
         if (args?.baseUrl) ir.baseUrl = args.baseUrl;
-        const driver = await driverFactory({ cdpUrl: args?.cdpUrl });
+        const driver = await driverFactory({
+          cdpUrl: args?.cdpUrl,
+          ...(args?.actionTimeoutMs ? { actionTimeoutMs: args.actionTimeoutMs } : {}),
+        });
         const result = await runStateflow(ir, driver, {
           strategy: args?.strategy || (args?.fuzzSteps ? 'fuzz' : 'smart'),
           flowName: args?.flowName,

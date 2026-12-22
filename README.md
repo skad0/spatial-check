@@ -118,7 +118,7 @@ Exit codes for both CLIs: `0` pass, `1` findings or failures, `2` usage error. U
 
 | Command | Flags |
 |---|---|
-| `run <spec.ui>` | `--strategy smart\|all-paths\|explicit\|fuzz` `--flow <name>` `--fuzz <N>` `--seed <S>` `--expand-aliases` `--base-url <url>` `--cdp <url>` `--hooks <file.mjs>` `--screenshots` `--screenshot-dir <dir>` `--record <dir>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
+| `run <spec.ui>` | `--strategy smart\|all-paths\|explicit\|fuzz` `--flow <name>` `--fuzz <N>` `--seed <S>` `--expand-aliases` `--base-url <url>` `--cdp <url>` `--hooks <file.mjs>` `--action-timeout <ms>` `--screenshots` `--screenshot-dir <dir>` `--record <dir>` `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
 | `graph <spec.ui>` | `--mermaid \| --ir \| --plan` `--strategy <name>` `--expand-aliases` |
 | `validate <spec.ui>` | `--json` |
 | `replay <dir>` | `--json \| --compact` `--html <file>` `--junit <file>` `--sarif <file>` |
@@ -132,7 +132,7 @@ Exit codes for both CLIs: `0` pass, `1` findings or failures, `2` usage error. U
 | `@spatial-check/core/playwright` | `capture(page, opts)`, `auditPage(page, opts)`, `runJourney(page, opts)`, `spatialMatchers`, `launchChromium` |
 | `@spatial-check/core/wasm` | `loadWasmEngine({ wasmPath?, fallbackToJs? })` |
 | `@spatial-check/stateflow` | `parseStateflow`, `parseStateflowFile`, `validateStateGraph`, `exportMermaid`, `planExecution` (`planSmart`, `planAllPaths`, `planExplicit`, `planFuzz`, `shrinkTrace`), `runStateflow`, `formatStateflowReport`, `formatStateflowCompact`, `formatStateflowHtmlReport`, `formatStateflowJunitXml`, `formatStateflowSarif` |
-| `@spatial-check/driver-web` | `createWebDriver({ page?, cdpUrl?, height?, rootSelector?, ignoreSelectors? })`, `captureSemanticTree` |
+| `@spatial-check/driver-web` | `createWebDriver({ page?, cdpUrl?, height?, actionTimeoutMs?, rootSelector?, ignoreSelectors? })`, `captureSemanticTree` |
 | `@spatial-check/driver-android` | `createAndroidDriver({ packageName, serial?, tier2HookUrl?, fetchHook? })`, `androidXmlToSpatial` |
 | `@spatial-check/driver-ios` | `createIosDriver({ bundleId, wdaUrl?, udid?, swiftHookUrl? })`, `iosTreeToSpatial` |
 | `@spatial-check/driver-desktop` | `createDesktopDriver({ platform, appName, bridgeBin \| execBridge })`, `macosAxToSpatial`, `windowsUiaToSpatial` |

@@ -2,6 +2,8 @@
 // Emits well-formed UTF-8 XML 1.0 with <testcase> per step, <failure> for geometry/diff/semantic
 // issues (including screenshotPath & shrunkRepro), and <skipped> for Tier-1 skipped rules.
 
+import { stepFailures } from './failures.mjs';
+
 const INVALID_XML_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/g;
 
 function escapeXml(value) {
@@ -83,7 +85,7 @@ export function formatStateflowJunitXml(result, options = {}) {
         (typeof st?.audit?.durationMs === 'number' && Number.isFinite(st.audit.durationMs) ? st.audit.durationMs : 0) +
         (typeof st?.diff?.durationMs === 'number' && Number.isFinite(st.diff.durationMs) ? st.diff.durationMs : 0);
 
-      const semFails = Array.isArray(st?.semantics?.failures) ? st.semantics.failures : [];
+      const semFails = stepFailures(st);
       const geoFails = (Array.isArray(st?.audit?.findings) ? st.audit.findings : []).filter(
         (f) => f.severity !== 'warning',
       );

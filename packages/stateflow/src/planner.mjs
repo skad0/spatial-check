@@ -4,12 +4,13 @@
 // - planExplicit: named `flow` blocks
 // - planFuzz + shrinkTrace: seeded Mulberry32 random walk + prefix/cycle trace shrinker
 
-function buildAdjacency(ir) {
+function buildAdjacency(ir, avoid = new Set()) {
   const out = new Map();
   for (const name of Object.keys(ir.states || {})) {
     out.set(name, []);
   }
   for (const tr of ir.transitions || []) {
+    if (avoid.has(tr.id)) continue;
     if (!out.has(tr.from)) out.set(tr.from, []);
     out.get(tr.from).push(tr);
   }
@@ -72,15 +73,26 @@ function computeStats(ir, runs, reachableStates, reachableTransitions) {
   };
 }
 
+/** Coverage actually reached by runs shaped like `{ entryState, transitions }`. */
+export function measureCoverage(ir, runs) {
+  const { reachableStates, reachableTransitions } = computeReachable(ir, buildAdjacency(ir));
+  return computeStats(ir, runs, reachableStates, reachableTransitions);
+}
+
 /**
  * Default strategy: cover 100% of reachable states and transition variants
  * while following live return edges to minimize full app resets.
+ *
+ * To re-plan after a failed action, pass `resume`: transitions to `avoid`, transitions already
+ * `covered`, entry states already `entered` or `brokenEntries`, and the number of runs so far.
  */
-export function planSmart(ir) {
-  const adj = buildAdjacency(ir);
-  const { entries, reachableStates, reachableTransitions } = computeReachable(ir, adj);
-  const unvisitedEdges = new Set(reachableTransitions.map((t) => t.id));
-  const unvisitedEntries = new Set(entries);
+export function planSmart(ir, { resume = {} } = {}) {
+  const { avoid = new Set(), covered = new Set(), entered = new Set(), brokenEntries = new Set(), runCount = 0 } = resume;
+  const adj = buildAdjacency(ir, avoid);
+  const { entries: allEntries, reachableStates, reachableTransitions } = computeReachable(ir, adj);
+  const entries = allEntries.filter((e) => !brokenEntries.has(e));
+  const unvisitedEdges = new Set(reachableTransitions.map((t) => t.id).filter((id) => !covered.has(id) && !avoid.has(id)));
+  const unvisitedEntries = new Set(entries.filter((e) => !entered.has(e)));
   const runs = [];
 
   const hasUnvisitedOutgoing = (state) => (adj.get(state) || []).some((e) => unvisitedEdges.has(e.id));
@@ -134,7 +146,7 @@ export function planSmart(ir) {
     }
 
     runs.push({
-      name: `smart-${runs.length + 1}`,
+      name: `smart-${runCount + runs.length + 1}`,
       entryState: startEntry,
       transitions,
     });

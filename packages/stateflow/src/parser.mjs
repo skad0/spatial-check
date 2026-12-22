@@ -415,7 +415,7 @@ function parseTriggerBranches(rawExpr, lineNum, sourceLine) {
   });
 }
 
-function formatStepLabel(step) {
+export function formatStepLabel(step) {
   if (step.kind === 'use') return `use ${step.setup}`;
   if (step.kind === 'hook') return `do ${step.hook}()`;
   const verbStr = (step.verbs || []).join('|');

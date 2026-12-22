@@ -59,7 +59,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node --test test/parser.test.mjs test/planner.test.mjs test/runner.test.mjs test/cli-mcp.test.mjs test/reporters.test.mjs test/replay.test.mjs",
+    "test": "node --test test/parser.test.mjs test/planner.test.mjs test/runner.test.mjs test/cli-mcp.test.mjs test/reporters.test.mjs test/replay.test.mjs test/action-failure.test.mjs",
     "test:e2e": "node --test test/e2e.browser.test.mjs test/semantics.browser.test.mjs"
   }
 }

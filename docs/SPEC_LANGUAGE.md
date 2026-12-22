@@ -92,6 +92,8 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 
 ## Built-In Action Verbs
 
+An action that cannot be performed within `--action-timeout` (default 10 s) fails its target state with `ACTION_FAILED`. The run ends there; `smart` then re-plans so transitions that do not depend on that action are still tested. Coverage counts only states and transitions that were actually reached.
+
 | Verb | Syntax | Notes |
 |---|---|---|
 | `open` | `open "/checkout"` | Navigates URL (Web) or opens deep link (`am start` / `simctl openurl`). |

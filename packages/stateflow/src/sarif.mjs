@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SPATIAL_SARIF_RULES } from '@spatial-check/core';
+import { stepFailures } from './failures.mjs';
 
 const SARIF_SCHEMA_URI = 'https://json.schemastore.org/sarif-2.1.0.json';
 const SARIF_VERSION = '2.1.0';
@@ -37,6 +38,13 @@ export const STATEFLOW_SEMANTIC_SARIF_RULES = Object.freeze([
     shortDescription: { text: 'Forbidden semantic element or text declared with `not see` was unexpectedly visible' },
     defaultConfiguration: { level: 'error' },
     properties: { tags: ['stateflow', 'semantics', 'accessibility'] },
+  },
+  {
+    id: 'ACTION_FAILED',
+    name: 'ActionFailed',
+    shortDescription: { text: 'A transition or entry action could not be performed, so its target state was never reached' },
+    defaultConfiguration: { level: 'error' },
+    properties: { tags: ['stateflow', 'ui-testing'] },
   },
 ]);
 
@@ -145,12 +153,12 @@ export function formatStateflowSarif(result, options = {}) {
       const stateLine = resolveStateLine(ir, stateName);
       const screenshotPath = st?.screenshotPath || undefined;
 
-      // 1. Semantic failures
-      for (const sf of st?.semantics?.failures || []) {
+      // 1. Action & semantic failures
+      for (const sf of stepFailures(st)) {
         const ruleId = normalizeSemanticRuleId(sf?.kind);
         const ruleIndex = ensureRule(rules, ruleIndexMap, ruleId);
-        const line = resolveAssertionLine(ir, stateName, sf?.assertion);
-        const targetKey = sf?.assertion ? JSON.stringify(sf.assertion.target || '') : sf?.message || '';
+        const line = sf?.line || resolveAssertionLine(ir, stateName, sf?.assertion);
+        const targetKey = sf?.action ? `${via}|${sf.action}` : sf?.assertion ? JSON.stringify(sf.assertion.target || '') : sf?.message || '';
         const hash = computeFingerprint([ruleId, app, stateName, targetKey]);
 
         results.push({

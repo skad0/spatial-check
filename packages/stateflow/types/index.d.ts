@@ -107,9 +107,11 @@ export function runStateflow(
   geometryTier: string;
   totalGeometryFindings: number;
   totalSemanticFailures: number;
+  /** Actions that could not be performed. Their target states were not reached. */
+  totalActionFailures: number;
   screenshotsCaptured: number;
   durationMs: number;
-  runs: Array<{ name: string; ok: boolean; steps: Array<{ state: string; ok: boolean; audit: SpatialReport }> }>;
+  runs: Array<{ name: string; ok: boolean; steps: Array<{ state: string; ok: boolean; audit: SpatialReport; actionError?: { kind: 'ACTION_FAILED'; message: string; action: string; line?: number } }> }>;
 }>;
 export interface StateflowHtmlReportOptions {
   ir?: StateGraphIR;

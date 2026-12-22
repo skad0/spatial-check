@@ -212,6 +212,7 @@ export function createWebDriver(options = {}) {
   const launch = options.launchBrowser || launchChromium;
   const connectCdp = options.connectOverCDP || null;
   const defaultHeight = options.height ?? 900;
+  const actionTimeout = { timeout: options.actionTimeoutMs ?? 10000 };
   const rootSelector = options.rootSelector;
   const ignoreSelectors = options.ignoreSelectors;
 
@@ -297,7 +298,7 @@ export function createWebDriver(options = {}) {
         } else if (step.target) {
           const loc = await resolveSemanticLocator(p, step.target, 'wait');
           if (loc && typeof loc.waitFor === 'function') {
-            await loc.waitFor({ state: 'visible', timeout: 15000 });
+            await loc.waitFor({ state: 'visible', ...actionTimeout });
           }
         }
         return;
@@ -319,7 +320,7 @@ export function createWebDriver(options = {}) {
         if (step.target) {
           const loc = await resolveSemanticLocator(p, step.target, 'scroll');
           if (loc && typeof loc.scrollIntoViewIfNeeded === 'function') {
-            await loc.scrollIntoViewIfNeeded();
+            await loc.scrollIntoViewIfNeeded(actionTimeout);
           }
         } else {
           const dy = step.direction === 'up' ? -400 : 400;
@@ -334,31 +335,32 @@ export function createWebDriver(options = {}) {
       if (!loc) throw new Error(`WebDriver cannot resolve target for verb "${verb}"`);
 
       if (verb === 'click') {
-        await loc.click();
+        await loc.click(actionTimeout);
       } else if (verb === 'double-click') {
-        await loc.dblclick();
+        await loc.dblclick(actionTimeout);
       } else if (verb === 'tap') {
         if (typeof loc.tap === 'function') {
           try {
-            await loc.tap();
-          } catch {
-            // Non-touch Playwright context throws on tap() -> cleanly fall back to click()
-            await loc.click();
+            await loc.tap(actionTimeout);
+          } catch (err) {
+            // A context without touch support rejects tap(); any other failure is real.
+            if (!/touch/i.test(err?.message || '')) throw err;
+            await loc.click(actionTimeout);
           }
         } else {
-          await loc.click();
+          await loc.click(actionTimeout);
         }
       } else if (verb === 'hover') {
-        await loc.hover();
+        await loc.hover(actionTimeout);
       } else if (verb === 'fill') {
-        await loc.fill(String(step.value ?? ''));
+        await loc.fill(String(step.value ?? ''), actionTimeout);
       } else if (verb === 'clear') {
-        if (typeof loc.clear === 'function') await loc.clear();
-        else await loc.fill('');
+        if (typeof loc.clear === 'function') await loc.clear(actionTimeout);
+        else await loc.fill('', actionTimeout);
       } else if (verb === 'select') {
-        await loc.selectOption(String(step.value ?? ''));
+        await loc.selectOption(String(step.value ?? ''), actionTimeout);
       } else if (verb === 'swipe') {
-        const box = typeof loc.boundingBox === 'function' ? await loc.boundingBox() : null;
+        const box = typeof loc.boundingBox === 'function' ? await loc.boundingBox(actionTimeout) : null;
         if (box) {
           const cx = box.x + box.width / 2;
           const cy = box.y + box.height / 2;

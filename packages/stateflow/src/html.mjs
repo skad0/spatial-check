@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { stepFailures } from './failures.mjs';
 
 const DEFAULT_MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 
@@ -335,6 +336,10 @@ export function formatStateflowHtmlReport(result, options = {}) {
     `<div class="card"><div class="label">Semantic Failures</div>` +
       `<div class="val" style="color:${finiteNum(result?.totalSemanticFailures) > 0 ? 'var(--fail)' : 'var(--pass)'}">${finiteNum(result?.totalSemanticFailures)}</div></div>`,
   );
+  out.push(
+    `<div class="card"><div class="label">Action Failures</div>` +
+      `<div class="val" style="color:${finiteNum(result?.totalActionFailures) > 0 ? 'var(--fail)' : 'var(--pass)'}">${finiteNum(result?.totalActionFailures)}</div></div>`,
+  );
   out.push(`<div class="card"><div class="label">Screenshots</div><div class="val">${finiteNum(result?.screenshotsCaptured)}</div></div>`);
   out.push('</div>\n');
 
@@ -390,7 +395,7 @@ export function formatStateflowHtmlReport(result, options = {}) {
     out.push('<div class="timeline">');
     for (let i = 0; i < steps.length; i++) {
       const st = steps[i];
-      const semFails = Array.isArray(st?.semantics?.failures) ? st.semantics.failures : [];
+      const semFails = stepFailures(st);
       const geoFails = Array.isArray(st?.audit?.findings) ? st.audit.findings : [];
       const diffFails = Array.isArray(st?.diff?.findings) ? st.diff.findings : [];
       const stepSkipped = Array.isArray(st?.skippedRules) ? st.skippedRules : [];
@@ -428,7 +433,7 @@ export function formatStateflowHtmlReport(result, options = {}) {
       }
 
       if (semFails.length > 0) {
-        out.push('<div class="step-section"><h4>Semantic Failures</h4><ul class="sem-list">');
+        out.push(`<div class="step-section"><h4>${st.actionError ? 'Action Failure' : 'Semantic Failures'}</h4><ul class="sem-list">`);
         for (const sf of semFails) {
           out.push(`<li><span class="badge-kind">${escapeHtml(sf.kind || 'SEMANTIC')}</span> ${escapeHtml(sf.message || '')}</li>`);
         }

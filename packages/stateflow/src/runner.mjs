@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { audit, diff, saveRecording } from '@spatial-check/core';
 import { filterDiffRulesByCapabilities, filterRulesByCapabilities, resolveVerbForDriver, validateDriverCapabilities } from './driver.mjs';
-import { parseStateflow } from './parser.mjs';
-import { planExecution, shrinkTrace } from './planner.mjs';
+import { describeError, stepFailures } from './failures.mjs';
+import { formatStepLabel, parseStateflow } from './parser.mjs';
+import { measureCoverage, planExecution, planSmart, shrinkTrace } from './planner.mjs';
 import { evaluateSemanticAssertions } from './semantics.mjs';
 
 function roundMs(n) {
@@ -49,6 +50,33 @@ function resolveUrl(baseUrl, url) {
   return baseUrl.replace(/\/+$/, '') + '/' + url.replace(/^\/+/, '');
 }
 
+/** A missing hook is a setup mistake, not an app failure, so it is reported before anything runs. */
+function assertHooksExist(ir, hooks) {
+  const sequences = [
+    ...Object.values(ir.setups || {}),
+    ...Object.values(ir.states || {}).map((s) => s.entry || []),
+    ...(ir.transitions || []).map((t) => t.steps),
+  ];
+  for (const step of sequences.flat()) {
+    if (step.kind === 'hook' && typeof hooks?.[step.hook] !== 'function') {
+      throw new Error(`Missing companion hook "${step.hook}()" — pass it via options.hooks (CLI: --hooks <file.mjs>)`);
+    }
+  }
+}
+
+/** Run steps in order; the first failure is returned as an ACTION_FAILED record instead of thrown. */
+async function attemptSteps(steps, line, runStep) {
+  for (const step of steps) {
+    try {
+      await runStep(step);
+    } catch (err) {
+      const action = step.label || formatStepLabel(step);
+      return { kind: 'ACTION_FAILED', message: `${action} failed: ${describeError(err)}`, action, ...(line ? { line } : {}) };
+    }
+  }
+  return null;
+}
+
 async function executeActionStep(step, ir, driver, capabilities, hooks, context) {
   if (step.kind === 'use') {
     const setupSteps = ir.setups?.[step.setup];
@@ -60,11 +88,7 @@ async function executeActionStep(step, ir, driver, capabilities, hooks, context)
   }
 
   if (step.kind === 'hook') {
-    const fn = hooks && hooks[step.hook];
-    if (typeof fn !== 'function') {
-      throw new Error(`Missing companion hook "${step.hook}()" — pass it via options.hooks`);
-    }
-    await fn(step.args || {}, { driver, ir, ...context });
+    await hooks[step.hook](step.args || {}, { driver, ir, ...context });
     return;
   }
 
@@ -93,18 +117,43 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
 
   // Find initial open url if present in entry steps
   const firstOpen = (entryState.entry || []).find((s) => s.kind === 'action' && s.verbs?.includes('open'));
-  await driver.reset(firstOpen ? resolveUrl(ir.baseUrl, firstOpen.url) : ir.baseUrl || undefined);
-
-  // Run entry steps (including setups/hooks; driver.reset handles base URL if needed, open steps still execute cleanly)
-  for (const step of entryState.entry || []) {
-    await executeActionStep(step, ir, driver, capabilities, hooks, { run: run.name, state: entryState.name });
-  }
+  const resetUrl = firstOpen ? resolveUrl(ir.baseUrl, firstOpen.url) : ir.baseUrl || undefined;
 
   const stepResults = [];
   const recordingSteps = [];
   let prevSnapshots = null;
   let runOk = true;
+  let actionError = null;
+  const completed = [];
   const allSkippedRules = new Map();
+
+  async function takeScreenshot(stateName) {
+    if (disableScreenshots) return null;
+    screenshotCounter.count++;
+    const slug = `${run.name}-${screenshotCounter.count}-${stateName}`.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const targetPath = screenshotDir ? path.join(screenshotDir, `${slug}.png`) : `${slug}.png`;
+    if (screenshotDir) fs.mkdirSync(screenshotDir, { recursive: true });
+    return driver.screenshot(targetPath);
+  }
+
+  /** Record that `stateName` was never reached. Later steps of this run depend on it, so the run ends. */
+  async function recordActionFailure(error, stateName, via) {
+    runOk = false;
+    actionError = error;
+    // The page may be gone after a failed action; the failure itself is what matters.
+    const screenshotPath = await takeScreenshot(stateName).catch(() => null);
+    stepResults.push({
+      state: stateName,
+      via,
+      ok: false,
+      actionError: error,
+      semantics: { ok: true, checkedCount: 0, failures: [] },
+      audit: { ok: true, mode: 'audit', durationMs: 0, viewportsChecked: [], findings: [] },
+      skippedRules: [],
+      ...(screenshotPath ? { screenshotPath } : {}),
+    });
+    if (captureRecording) recordingSteps.push({ name: `${run.name}:${stateName}`, snapshots: [], failures: [error] });
+  }
 
   async function verifyCurrentState(stateDef, viaTransition) {
     const semNodes = await driver.observeSemantics();
@@ -124,15 +173,8 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     const ok = semanticResult.ok && auditReport.ok && (!diffReport || diffReport.ok);
     if (!ok) runOk = false;
 
-    let screenshotPath = null;
-    const shouldScreenshot = !disableScreenshots && (!ok || Boolean(stateDef.captureScreenshot) || alwaysScreenshots);
-    if (shouldScreenshot) {
-      screenshotCounter.count++;
-      const slug = `${run.name}-${screenshotCounter.count}-${stateDef.name}`.replace(/[^a-zA-Z0-9_-]+/g, '_');
-      const targetPath = screenshotDir ? path.join(screenshotDir, `${slug}.png`) : `${slug}.png`;
-      if (screenshotDir) fs.mkdirSync(screenshotDir, { recursive: true });
-      screenshotPath = await driver.screenshot(targetPath);
-    }
+    const wantsScreenshot = !ok || Boolean(stateDef.captureScreenshot) || alwaysScreenshots;
+    const screenshotPath = wantsScreenshot ? await takeScreenshot(stateDef.name) : null;
 
     const stepRecord = {
       state: stateDef.name,
@@ -158,20 +200,31 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     return ok;
   }
 
-  await verifyCurrentState(entryState, null);
+  const resetStep = { label: `open ${resetUrl || 'app'}`, run: () => driver.reset(resetUrl) };
+  const entryError = await attemptSteps([resetStep, ...(entryState.entry || [])], entryState.line, (step) =>
+    step === resetStep
+      ? step.run()
+      : executeActionStep(step, ir, driver, capabilities, hooks, { run: run.name, state: entryState.name }),
+  );
+  if (entryError) await recordActionFailure(entryError, entryState.name, 'entry');
+  else await verifyCurrentState(entryState, null);
 
-  for (const tr of run.transitions || []) {
+  for (const tr of entryError ? [] : run.transitions || []) {
     if (!runOk && options.stopOnFirstFailure) break;
-    for (const step of tr.steps) {
-      await executeActionStep(step, ir, driver, capabilities, hooks, {
+    const error = await attemptSteps(tr.steps, tr.line, (step) =>
+      executeActionStep(step, ir, driver, capabilities, hooks, {
         run: run.name,
         from: tr.from,
         to: tr.to,
         transition: tr.id,
-      });
+      }),
+    );
+    if (error) {
+      await recordActionFailure(error, tr.to, tr.variant);
+      break;
     }
-    const targetState = ir.states[tr.to];
-    await verifyCurrentState(targetState, tr);
+    await verifyCurrentState(ir.states[tr.to], tr);
+    completed.push(tr);
   }
 
   return {
@@ -182,7 +235,23 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
     recordingSteps,
     skippedRules: [...allSkippedRules.entries()].map(([rule, reason]) => ({ rule, reason })),
     durationMs: roundMs(performance.now() - t0),
+    entered: !entryError,
+    completed,
+    failedTransition: actionError && !entryError ? run.transitions[completed.length] : null,
   };
+}
+
+/** Plan the transitions a failed action left untested, without going through that action again. */
+function replanAfterFailure(ir, results) {
+  return planSmart(ir, {
+    resume: {
+      avoid: new Set(results.map((r) => r.failedTransition?.id).filter(Boolean)),
+      covered: new Set(results.flatMap((r) => r.completed.map((t) => t.id))),
+      entered: new Set(results.map((r) => r.entryState)),
+      brokenEntries: new Set(results.filter((r) => !r.entered).map((r) => r.entryState)),
+      runCount: results.length,
+    },
+  }).runs;
 }
 
 export async function runStateflow(irOrSource, driver, options = {}) {
@@ -192,6 +261,7 @@ export async function runStateflow(irOrSource, driver, options = {}) {
     throw new Error(`Invalid Stateflow spec "${ir.app}": ${ir.validation.errors.join('; ')}`);
   }
 
+  assertHooksExist(ir, options.hooks);
   const capabilities = validateDriverCapabilities(driver);
   const plan = planExecution(ir, options);
   const screenshotCounter = { count: 0 };
@@ -202,12 +272,15 @@ export async function runStateflow(irOrSource, driver, options = {}) {
 
   try {
     await driver.start();
-    for (const run of plan.runs) {
+    let queue = [...plan.runs];
+    while (queue.length > 0) {
+      const run = queue.shift();
       const res = await executeSingleRun(run, ir, driver, capabilities, options, screenshotCounter);
       runResults.push(res);
       if (options.recordDir && res.recordingSteps.length > 0) {
         allRecordingSteps.push(...res.recordingSteps);
       }
+      if (plan.strategy === 'smart' && (res.failedTransition || !res.entered)) queue = replanAfterFailure(ir, runResults);
 
       // Automatic trace shrinking on fuzz failure
       if (!res.ok && plan.strategy === 'fuzz' && options.shrink !== false && !shrunkRepro) {
@@ -252,6 +325,7 @@ export async function runStateflow(irOrSource, driver, options = {}) {
     (sum, r) => sum + r.steps.reduce((s, st) => s + st.semantics.failures.length, 0),
     0,
   );
+  const executed = runResults.filter((r) => r.entered).map((r) => ({ entryState: r.entryState, transitions: r.completed }));
 
   return {
     ok,
@@ -259,12 +333,20 @@ export async function runStateflow(irOrSource, driver, options = {}) {
     strategy: plan.strategy,
     platform: capabilities.platform,
     geometryTier: capabilities.geometryTier,
-    stats: plan.stats,
+    stats: { ...measureCoverage(ir, executed), resetCount: runResults.length },
     totalGeometryFindings,
     totalSemanticFailures,
+    totalActionFailures: runResults.filter((r) => r.failedTransition || !r.entered).length,
     screenshotsCaptured: screenshotCounter.count,
     durationMs: roundMs(performance.now() - t0),
-    runs: runResults.map(({ recordingSteps: _drop, ...rest }) => rest),
+    runs: runResults.map(({ name, entryState, ok: runOk, steps, skippedRules, durationMs }) => ({
+      name,
+      entryState,
+      ok: runOk,
+      steps,
+      skippedRules,
+      durationMs,
+    })),
     ...(shrunkRepro ? { shrunkRepro } : {}),
     ...(recording ? { recording: { dir: recording.dir, blobCount: recording.blobCount, stepCount: recording.stepCount } } : {}),
   };
@@ -275,7 +357,7 @@ export function formatStateflowReport(result) {
   const lines = [
     `stateflow [${result.app}] ${status} — strategy=${result.strategy} platform=${result.platform} (${result.geometryTier})`,
     `  coverage: ${result.stats.coveredStates}/${result.stats.reachableStates} states, ${result.stats.coveredTransitions}/${result.stats.reachableTransitions} transitions, ${result.stats.resetCount} reset(s), ${result.durationMs}ms`,
-    `  findings: ${result.totalGeometryFindings} geometry, ${result.totalSemanticFailures} semantic, ${result.screenshotsCaptured} screenshot(s)`,
+    `  findings: ${result.totalGeometryFindings} geometry, ${result.totalSemanticFailures} semantic, ${result.totalActionFailures || 0} action, ${result.screenshotsCaptured} screenshot(s)`,
   ];
 
   for (const run of result.runs) {
@@ -285,8 +367,8 @@ export function formatStateflowReport(result) {
     for (const st of run.steps) {
       if (st.ok) continue;
       lines.push(`  FAIL [${run.name}] -> ${st.state} (via: ${st.via})`);
-      for (const sf of st.semantics.failures) {
-        lines.push(`    - [SEMANTIC] ${sf.message}`);
+      for (const sf of stepFailures(st)) {
+        lines.push(`    - [${sf.kind === 'ACTION_FAILED' ? 'ACTION' : 'SEMANTIC'}] ${sf.message}`);
       }
       for (const gf of st.audit.findings) {
         lines.push(`    - [${gf.kind}@${gf.viewportId}] ${gf.message}`);
@@ -324,7 +406,7 @@ export function formatStateflowCompact(result, maxFailures = 8) {
   for (const run of result.runs) {
     for (const st of run.steps) {
       if (st.ok) continue;
-      for (const sf of st.semantics.failures) {
+      for (const sf of stepFailures(st)) {
         addFailure({ state: st.state, via: st.via, k: sf.kind, msg: sf.message });
       }
       for (const gf of st.audit.findings) {
