@@ -8,6 +8,9 @@ import { macosAxToSpatial, windowsUiaToSpatial } from './ax-mapper.mjs';
 
 const execFileAsync = promisify(execFile);
 
+/** Verbs the bridge protocol can perform on an element. */
+const TARGET_VERBS = new Set(['click', 'tap', 'fill', 'hover']);
+
 function norm(s) {
   return String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
@@ -54,6 +57,16 @@ export function createDesktopDriver(options = {}) {
     supportedAuditRules: [...TIER1_AUDIT_RULES],
   };
 
+  async function waitForTarget(target) {
+    const deadline = Date.now() + (options.actionTimeoutMs ?? 10000);
+    for (;;) {
+      const { semanticNodes } = await dumpTree();
+      if (findTarget(semanticNodes, target)) return;
+      if (Date.now() >= deadline) throw new Error(`DesktopDriver timeout waiting for ${JSON.stringify(target)}`);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
   async function dumpTree(width) {
     const rawTree = await execBridge({ op: 'dump', appName, ...(width ? { width } : {}) });
     return mapper(rawTree, { appName, viewportWidthPx: width });
@@ -84,6 +97,11 @@ export function createDesktopDriver(options = {}) {
         await execBridge({ op: 'open', appName, url: step.url });
         return;
       }
+      if (verb === 'wait') {
+        if (typeof step.durationMs === 'number') await new Promise((r) => setTimeout(r, step.durationMs));
+        else await waitForTarget(step.target);
+        return;
+      }
       if (verb === 'press') {
         await execBridge({ op: 'key', appName, key: step.key });
         return;
@@ -91,6 +109,9 @@ export function createDesktopDriver(options = {}) {
       if (step.target && step.target.kind === 'outside') {
         await execBridge({ op: 'clickPoint', appName, x: 4, y: 4 });
         return;
+      }
+      if (!TARGET_VERBS.has(verb)) {
+        throw new Error(`DesktopDriver does not support "${verb}" (supported: open, press, wait, ${[...TARGET_VERBS].join(', ')})`);
       }
       const { semanticNodes } = await dumpTree();
       const hit = findTarget(semanticNodes, step.target);
@@ -100,10 +121,8 @@ export function createDesktopDriver(options = {}) {
         await execBridge({ op: 'press', appName, id: hit.id, rect: hit.screenRect });
       } else if (verb === 'fill') {
         await execBridge({ op: 'setValue', appName, id: hit.id, value: String(step.value ?? '') });
-      } else if (verb === 'hover') {
-        await execBridge({ op: 'hover', appName, rect: hit.screenRect });
       } else {
-        throw new Error(`Unsupported DesktopDriver verb "${verb}"`);
+        await execBridge({ op: 'hover', appName, rect: hit.screenRect });
       }
     },
 

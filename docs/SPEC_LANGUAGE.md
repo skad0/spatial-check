@@ -92,6 +92,8 @@ Comments start with `#`. Indentation defines block scope (2 spaces recommended).
 
 ## Built-In Action Verbs
 
+The web driver supports every verb. Desktop supports `open`, `click`, `tap`, `fill`, `hover`, `press` and `wait`; Android has no `select`; iOS has no `select` or `clear`. A verb the driver lacks fails with `ACTION_FAILED`.
+
 An action that cannot be performed within `--action-timeout` (default 10 s) fails its target state with `ACTION_FAILED`. The run ends there; `smart` then re-plans so transitions that do not depend on that action are still tested. Coverage counts only states and transitions that were actually reached.
 
 | Verb | Syntax | Notes |
@@ -102,7 +104,7 @@ An action that cannot be performed within `--action-timeout` (default 10 s) fail
 | `fill` / `clear` | `fill "Promo" = "SAVE20"` | Resolves label/placeholder/textbox, enters or clears text. |
 | `select` | `select "Country" = "CA"` | Selects option in dropdown/combobox. |
 | `press` | `press Escape` / `press Enter` | Keyboard key press / Android keyevent / iOS key. |
-| `hover` | `hover "Info"` | Pointer hover (skipped on mobile drivers without hover). |
+| `hover` | `hover "Info"` | Pointer hover. Does nothing on Android and iOS, which have no hover. |
 | `swipe` | `swipe left on "Carousel"` | Directional drag (`left`/`right`/`up`/`down`). |
 | `scroll` | `scroll down` / `scroll to "Footer"` | Viewport scroll or scroll element into view. |
 | `wait` | `wait "Loaded"` / `wait 300ms` / `wait 2s` | Waits for visible target or fixed duration. |

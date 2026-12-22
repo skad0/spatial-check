@@ -48,17 +48,30 @@ function centerOf(rawBoundsPx) {
   };
 }
 
+/** Quote for the device shell: `adb shell a b` joins its arguments and runs the result through `sh`. */
+function shellQuote(arg) {
+  const text = String(arg);
+  return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+/** `wm size` / `wm density` print the physical value first and, when set, the override in effect. */
+function effectiveValue(output, pattern) {
+  const text = String(output);
+  return pattern.exec(/Override[^\n]*/.exec(text)?.[0] || '') || pattern.exec(text);
+}
+
 export function createAndroidDriver(options = {}) {
   const serial = options.serial || null;
   const packageName = options.packageName || 'com.example.app';
   const tier2HookUrl = options.tier2HookUrl || null;
-  const runAdb =
+  const execAdb =
     options.execAdb ||
     (async (adbArgs, extra = {}) => {
       const fullArgs = serial ? ['-s', serial, ...adbArgs] : adbArgs;
       const { stdout } = await execFileAsync('adb', fullArgs, { maxBuffer: 16 * 1024 * 1024, ...extra });
       return stdout;
     });
+  const runAdb = (args, extra) => execAdb(args[0] === 'shell' ? ['shell', ...args.slice(1).map(shellQuote)] : args, extra);
 
   const fetchHook =
     options.fetchHook ||
@@ -94,13 +107,13 @@ export function createAndroidDriver(options = {}) {
       if (!options.screenWidthPx || !options.density) {
         try {
           const sizeOut = await runAdb(['shell', 'wm', 'size']);
-          const sm = /(\d+)x(\d+)/.exec(String(sizeOut));
+          const sm = effectiveValue(sizeOut, /(\d+)x(\d+)/);
           if (sm) {
             screenWidthPx = Number(sm[1]);
             screenHeightPx = Number(sm[2]);
           }
           const densOut = await runAdb(['shell', 'wm', 'density']);
-          const dm = /(\d+)/.exec(String(densOut));
+          const dm = effectiveValue(densOut, /(\d+)/);
           if (dm) density = Number(dm[1]) / 160;
         } catch {
           // Keep defaults if wm query is unavailable

@@ -49,6 +49,8 @@ const { snapshot } = macosAxToSpatial(axWindowJson, { appName: 'Notes' });
 const report = audit([snapshot], { minTargetPx: 24 });
 ```
 
+> **Experimental:** this package ships the driver and tree mappers but no bridge binary, and it is tested against recorded accessibility trees, not live apps.
+
 ## Bridge JSON Protocol (`bridgeBin` / `execBridge`)
 
 When using `bridgeBin`, the driver invokes `bridgeBin '<json>'` and parses JSON from `stdout`. Operations sent:

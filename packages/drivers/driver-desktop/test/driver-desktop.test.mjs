@@ -147,4 +147,18 @@ state ShareOpen:
     assert.equal(result.stats.coveredTransitions, 2);
     assert.ok(ops.some((o) => o.op === 'press' && o.id === 'btn-share'));
   });
+
+  it('supports wait and names the supported verbs when one is not available', async () => {
+    let dumps = 0;
+    const driver = createDesktopDriver({
+      platform: 'macos',
+      actionTimeoutMs: 200,
+      execBridge: async (cmd) => (cmd.op === 'dump' && ++dumps > 1 ? MACOS_WINDOW_CLEAN : {}),
+    });
+    await driver.perform({ verb: 'wait', durationMs: 1 });
+    await driver.perform({ verb: 'wait', target: { role: 'button', name: 'Share' } });
+    assert.equal(dumps, 2, 'polls until the target appears');
+    await assert.rejects(driver.perform({ verb: 'wait', target: { text: 'Never' } }), /timeout waiting for/);
+    await assert.rejects(driver.perform({ verb: 'scroll', direction: 'down' }), /does not support "scroll" \(supported: open, press, wait, click, tap, fill, hover\)/);
+  });
 });

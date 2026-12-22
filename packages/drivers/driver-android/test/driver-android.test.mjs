@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 
 import { audit } from '@spatial-check/core';
@@ -144,5 +145,41 @@ state MenuOpen:
     const result = await runStateflow('app T\nstate S:\n  see "Tall"\n  -> wait 1ms => K\nstate K:\n  see "Tall"\n  keep: clip, grid\n', driver);
     assert.deepEqual(result.runs[0].steps[0].audit.findings.map((f) => f.kind), ['CONTAINER_CLIP']);
     assert.deepEqual(result.runs[0].skippedRules.map((s) => s.rule).sort(), ['DIFF:GRID_ROW_CRUSH', 'GRID_ROW_CRUSH']);
+  });
+
+  it('uses override size and density, and quotes text for the device shell', async () => {
+    const calls = [];
+    const driver = createAndroidDriver({
+      execAdb: async (args) => {
+        calls.push(args);
+        if (args.includes('size')) return 'Physical size: 1440x3200\nOverride size: 1080x2400\n';
+        if (args.includes('density')) return 'Physical density: 480\nOverride density: 420\n';
+        return '<hierarchy><node class="android.widget.EditText" text="Note" clickable="true" bounds="[0,0][300,100]"/></hierarchy>';
+      },
+    });
+    await driver.start();
+    const [snapshot] = await driver.observeGeometry();
+    assert.equal(snapshot.viewportWidthPx, 411); // 1080 / (420 / 160)
+
+    const typed = `a&b; $5 'q' "z"`;
+    await driver.perform({ verb: 'fill', target: { text: 'Note' }, value: typed });
+    const sent = calls.at(-1);
+    assert.equal(sent[0], 'shell');
+    // What the device shell makes of the joined command line:
+    const seen = execFileSync('sh', ['-c', `printf '%s\\n' ${sent.slice(1).join(' ')}`], { encoding: 'utf8' }).trim().split('\n');
+    assert.deepEqual(seen, ['input', 'text', typed.replace(/ /g, '%s')]);
+
+    await driver.reset('shop://item?id=1&ref=a');
+    assert.equal(calls.at(-1).at(-1), `'shop://item?id=1&ref=a'`);
+  });
+
+  it('skips hover, which touch platforms do not have', async () => {
+    const driver = createAndroidDriver({
+      density: 1,
+      screenWidthPx: 300,
+      execAdb: async () => '<hierarchy><node class="android.widget.Button" text="Info" clickable="true" bounds="[0,0][300,100]"/></hierarchy>',
+    });
+    const result = await runStateflow('app T\nstate S:\n  see "Info"\n  -> hover "Info" => H\nstate H:\n  see "Info"\n', driver);
+    assert.equal(result.ok, true);
   });
 });

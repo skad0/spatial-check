@@ -102,6 +102,8 @@ async function executeActionStep(step, ir, driver, capabilities, hooks, context)
   }
 
   const resolvedVerb = resolveVerbForDriver(step.verbs, capabilities);
+  // Touch platforms have no hover; the state it leads to is still verified.
+  if (resolvedVerb === 'hover' && !capabilities.supportsHover) return;
   const normalized = {
     ...step,
     verb: resolvedVerb,
