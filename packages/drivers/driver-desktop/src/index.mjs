@@ -66,6 +66,10 @@ export function createDesktopDriver(options = {}) {
       await execBridge({ op: 'attach', appName });
     },
 
+    async setViewport(width) {
+      await execBridge({ op: 'resize', appName, width, height: options.height || 800 });
+    },
+
     async stop() {
       await execBridge({ op: 'detach', appName }).catch(() => {});
     },

@@ -39,6 +39,11 @@ export interface AppDriver {
   readonly capabilities: DriverCapabilities;
   start(): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * Resize the app. With it, the runner repeats the whole plan at each viewport width; without it, every
+   * state is observed at all widths through `observeGeometry(viewports)`.
+   */
+  setViewport?(width: number): Promise<void>;
   reset(entryUrlOrDeepLink?: string): Promise<void>;
   perform(step: ActionStep, hooks?: Record<string, Function>): Promise<void>;
   observeSemantics(): Promise<SemanticNode[]>;
@@ -97,6 +102,8 @@ export function runStateflow(
     screenshots?: boolean;
     screenshotDir?: string;
     recordDir?: string;
+    /** Overrides the spec's `@` viewports. */
+    viewports?: number[];
     /** How long `see` / `not see` may take to become true (default 3000). */
     assertTimeoutMs?: number;
     hooks?: Record<string, Function>;
@@ -113,7 +120,7 @@ export function runStateflow(
   totalActionFailures: number;
   screenshotsCaptured: number;
   durationMs: number;
-  runs: Array<{ name: string; ok: boolean; steps: Array<{ state: string; ok: boolean; audit: SpatialReport; actionError?: { kind: 'ACTION_FAILED'; message: string; action: string; line?: number } }> }>;
+  runs: Array<{ name: string; viewport?: number; ok: boolean; steps: Array<{ state: string; ok: boolean; audit: SpatialReport; actionError?: { kind: 'ACTION_FAILED'; message: string; action: string; line?: number } }> }>;
 }>;
 export interface StateflowHtmlReportOptions {
   ir?: StateGraphIR;

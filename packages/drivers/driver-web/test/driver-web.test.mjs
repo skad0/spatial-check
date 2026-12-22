@@ -244,6 +244,8 @@ state ConfirmDelete:
     assert.equal(result.platform, 'web');
     assert.equal(result.stats.coveredStates, 3);
     assert.equal(result.stats.coveredTransitions, 5);
-    assert.equal(result.screenshotsCaptured, 1);
+    assert.equal(result.screenshotsCaptured, 2); // opt-in screenshot, once per viewport
+    assert.deepEqual(result.runs.map((r) => [r.name, r.viewport]), [['smart-1@1280', 1280], ['smart-1@390', 390]]);
+    assert.deepEqual(page.viewportSize(), { width: 1280, height: 900 }, 'an injected page gets its size back');
   });
 });

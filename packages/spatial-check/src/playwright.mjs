@@ -56,9 +56,12 @@ export async function settleLayout(page) {
 }
 
 /**
- * Capture SpatialSnapshot[] across one or more viewports using fast CDP
- * Emulation.setDeviceMetricsOverride (~2ms/viewport) with automatic fallback
- * to page.setViewportSize on non-Chromium browsers. Restores viewport in finally.
+ * Capture SpatialSnapshot[] across one or more viewports, then restore the page's size.
+ *
+ * A viewport the page already has is captured in place, so nothing on the page sees a resize. Pages
+ * whose size Playwright does not manage (`viewport: null`, CDP connections) are resized with a CDP
+ * override. That override is not used otherwise: clearing it also drops a size set earlier with
+ * `page.setViewportSize()`.
  */
 export async function capture(page, options = {}) {
   const height = options.height ?? 900;
@@ -78,7 +81,7 @@ export async function capture(page, options = {}) {
   let origViewport = null;
   try {
     origViewport = typeof page.viewportSize === 'function' ? page.viewportSize() : null;
-    if (typeof page.context === 'function' && typeof page.context().newCDPSession === 'function') {
+    if (!origViewport && typeof page.context === 'function' && typeof page.context().newCDPSession === 'function') {
       try {
         cdp = await page.context().newCDPSession(page);
       } catch {
@@ -87,6 +90,7 @@ export async function capture(page, options = {}) {
     }
 
     const snapshots = [];
+    let current = origViewport;
     for (const vp of viewports) {
       if (cdp) {
         await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -95,8 +99,9 @@ export async function capture(page, options = {}) {
           deviceScaleFactor: 1,
           mobile: false,
         });
-      } else {
-        await page.setViewportSize({ width: vp.width, height: vp.height });
+      } else if (current?.width !== vp.width || current?.height !== vp.height) {
+        current = { width: vp.width, height: vp.height };
+        await page.setViewportSize(current);
       }
       await settleLayout(page);
       const snap = await page.evaluate(captureDomSnapshot, {

@@ -24,7 +24,7 @@ flowchart TD
 - **Platform-agnostic core + capability tiers (`D-001`):** Drivers declare `tier1-bounds` (bounds/hierarchy/semantics available everywhere) or `tier2-full-layout` (adds `overflow: hidden` scroll clipping & CSS Grid tracks). Unsupported Tier-2 rules report `skipped` explicitly instead of false-passing. `GRID_ROW_CRUSH` needs CSS Grid tracks, so native Tier-2 drivers skip it.
 - **Dual human + AI agent ergonomics (`D-002`, `D-003`, `D-006`):** `.ui` specs stay PR-readable while compiling deterministically to JSON `StateGraphIR`, supporting one-line multi-trigger & alias combos (`click|tap`, `press Escape | click outside`, `alias confirm = click | tap | press Enter`) and companion `hooks` (`do fn()`).
 - **Graph planners (`D-004`):** `smart` (default) achieves 100% reachable state & transition-variant coverage while following live return edges to minimize app resets; `all-paths` enumerates cycle-free paths; `explicit` runs named `flow` blocks; `fuzz` runs seeded Mulberry32 walks with prefix-binary-search + cycle-elimination shrinking (`shrinkTrace`).
-- **Dual fast oracle (`D-005`):** Every reached state runs geometry invariants (`spatial-check`) + semantic visibility assertions (`see` / `not see`) + optional transition `diff()`. Screenshots are captured **only on failure**, `capture screenshot`, or `--screenshots`.
+- **Dual fast oracle (`D-005`):** Drivers with `setViewport` run the whole plan once per viewport. Coverage counts what every viewport reached. Every reached state runs geometry invariants (`spatial-check`) + semantic visibility assertions (`see` / `not see`) + optional transition `diff()`. Screenshots are captured **only on failure**, `capture screenshot`, or `--screenshots`.
 - **Unified JS / Rust / WASM engine (`D-007`, `D-008`):** `crates/spatial-check` compiles both natively (`spatial-check-core`) and to zero-dependency `wasm32-unknown-unknown` (`spatial_check.wasm`), loaded transparently via `packages/spatial-check/src/wasm.mjs` with pure-JS fallback. JS is the reference engine: Rust ports each detector (`detect.rs`) and `engine-parity.test.mjs` requires identical reports on random layouts.
 
 ---
@@ -34,6 +34,7 @@ flowchart TD
 Every driver implements:
 - `capabilities`: `{ platform, supportsViewportResize, supportsHover, supportsTouchTap, geometryTier, supportedAuditRules }`
 - Lifecycle & execution: `start()`, `stop()`, `reset(entryUrl?)`, `perform(step, hooks?)`
+- Optional: `setViewport(width)`. Drivers without it observe each state at all widths through `observeGeometry(viewports)`
 - Observation: `observeSemantics() -> SemanticNode[]`, `observeGeometry(viewports?) -> SpatialSnapshot[]`, `screenshot(outPath)`
 
 | Driver Package | Transport & Mapping | Tier |

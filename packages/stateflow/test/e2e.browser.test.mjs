@@ -173,6 +173,37 @@ describe('Stateflow Live Chromium E2E — Real .ui Specs Against Served HTML App
     }
   });
 
+  it('runs the whole flow at each viewport: mobile-only controls, menus that close on resize, and screenshots', async () => {
+    const app = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<style>#burger { display: none } @media (max-width: 600px) { #burger { display: block } #links { display: none } }</style>
+        <button id=burger onclick="menu.hidden = false">Open nav</button><button id=links onclick="menu.hidden = false">Links</button>
+        <div id=menu role=menu hidden style="width: 420px; background: #eee"><button role=menuitem>Pricing</button></div>
+        <script>addEventListener('resize', () => { menu.hidden = true })</script>`);
+    });
+    await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+    const spec = (widths, button) => `app T @ ${widths}\nbase "http://127.0.0.1:${app.address().port}"\nstate Home (open "/"):\n  see button "${button}"\n  -> click "${button}" => Menu\nstate Menu:\n  see menu ["Pricing"]\n  -> press Tab => Still\nstate Still:\n  see menu ["Pricing"]\n`;
+    const screenshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stateflow-vp-'));
+    try {
+      const mobile = await runStateflow(spec('390', 'Open nav'), createWebDriver(), { screenshotDir });
+      assert.equal(mobile.totalSemanticFailures + mobile.totalActionFailures, 0, 'a mobile-only control can be seen and clicked');
+      assert.ok(mobile.totalGeometryFindings > 0, 'the open 420px menu is audited at 390px');
+
+      const failed = mobile.runs[0].steps.find((s) => !s.ok);
+      assert.deepEqual([...new Set(failed.audit.findings.map((f) => f.viewportId))], ['mobile-390']);
+      assert.equal(fs.readFileSync(failed.screenshotPath).readUInt32BE(16), 390, 'screenshot shows the failing viewport');
+
+      const both = await runStateflow(spec('1280, 390', 'Links'), createWebDriver({ actionTimeoutMs: 500 }), { screenshotDir, assertTimeoutMs: 0 });
+      assert.deepEqual(both.runs.map((r) => r.viewport), [1280, 390]);
+      assert.equal(both.runs[0].ok, true, 'the menu stays open for later steps');
+      assert.equal(both.runs[1].steps.at(-1).actionError.kind, 'ACTION_FAILED');
+      assert.equal(both.stats.coveredStates, 1, 'only Home is reached at every viewport');
+    } finally {
+      fs.rmSync(screenshotDir, { recursive: true, force: true });
+      await new Promise((resolve) => app.close(resolve));
+    }
+  });
+
   it('waits for async text and finite animations, and still fails when text never appears', async () => {
     const app = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html' });

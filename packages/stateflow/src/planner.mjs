@@ -73,10 +73,21 @@ function computeStats(ir, runs, reachableStates, reachableTransitions) {
   };
 }
 
-/** Coverage actually reached by runs shaped like `{ entryState, transitions }`. */
-export function measureCoverage(ir, runs) {
+/**
+ * Coverage actually reached. Each pass is one viewport's runs, shaped like `{ entryState, transitions }`;
+ * a state or transition counts only when every pass reached it.
+ */
+export function measureCoverage(ir, passes) {
   const { reachableStates, reachableTransitions } = computeReachable(ir, buildAdjacency(ir));
-  return computeStats(ir, runs, reachableStates, reachableTransitions);
+  const inEveryPass = (pick) => {
+    const [first = new Set(), ...rest] = passes.map((runs) => new Set(runs.flatMap(pick)));
+    return [...first].filter((item) => rest.every((set) => set.has(item))).length;
+  };
+  return {
+    ...computeStats(ir, passes.flat(), reachableStates, reachableTransitions),
+    coveredStates: inEveryPass((run) => [run.entryState, ...run.transitions.map((t) => t.to)]),
+    coveredTransitions: inEveryPass((run) => run.transitions.map((t) => t.id)),
+  };
 }
 
 /**

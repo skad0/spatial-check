@@ -173,6 +173,23 @@ describe('Real Chromium E2E — HTML Scenes, CDP Capture, Journey & Matchers', (
     assert.equal(matcherRes.pass, true);
   });
 
+  it('restores a size set with setViewportSize and does not resize when capturing the current viewport', async () => {
+    const own = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await own.setContent('<script>resizes = 0; addEventListener("resize", () => resizes++)</script>');
+      await own.setViewportSize({ width: 390, height: 900 });
+      const size = () => own.evaluate(() => new Promise((r) => requestAnimationFrame(() => r([innerWidth, innerHeight, resizes]))));
+      const [, , before] = await size();
+      await capture(own, { viewports: [390], height: 900 });
+      assert.deepEqual(await size(), [390, 900, before]);
+      const [wide] = await capture(own, { viewports: [1280], height: 900 });
+      assert.equal(wide.viewportWidthPx, 1280);
+      assert.deepEqual((await size()).slice(0, 2), [390, 900]);
+    } finally {
+      await own.close();
+    }
+  });
+
   it('captures boxes under display:contents, hidden parents and empty wrappers, and compares body-level siblings', async () => {
     const inspect = async (html, options = {}) => {
       await page.setContent(`<style>* { margin: 0 }</style>${html}`);

@@ -110,7 +110,8 @@ async function executeActionStep(step, ir, driver, capabilities, hooks, context)
   await driver.perform(normalized, hooks);
 }
 
-async function executeSingleRun(run, ir, driver, capabilities, options, screenshotCounter) {
+/** `viewport` is the width this run is confined to, or null when the driver has a single fixed size. */
+async function executeSingleRun(run, ir, driver, capabilities, options, screenshotCounter, viewport) {
   const t0 = performance.now();
   const hooks = options.hooks || {};
   const screenshotDir = options.screenshotDir || null;
@@ -120,7 +121,6 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   const needsDiffSnapshots = Object.values(ir.states || {}).some(
     (s) => Array.isArray(s.diffRules) && s.diffRules.length > 0,
   );
-  const viewports = capabilities.supportsViewportResize ? (options.viewports || ir.viewports || [1280, 390]) : undefined;
   const entryState = ir.states[run.entryState];
   if (!entryState) throw new Error(`Unknown entry state "${run.entryState}"`);
 
@@ -171,7 +171,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
       stateDef.assertions,
       options.assertTimeoutMs ?? DEFAULT_ASSERT_TIMEOUT_MS,
     );
-    const snapshots = await driver.observeGeometry(viewports);
+    const snapshots = await driver.observeGeometry(viewport === null ? undefined : [].concat(viewport));
     const { auditOpts, skippedRules: skippedAuditRules } = buildAuditOptionsForState(ir, stateDef, capabilities);
     const keep = filterDiffRulesByCapabilities(stateDef.diffRules, capabilities);
     const skippedRules = [...skippedAuditRules, ...keep.skippedRules];
@@ -214,6 +214,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
   }
 
   const resetStep = { label: `open ${resetUrl || 'app'}`, run: () => driver.reset(resetUrl) };
+  if (typeof viewport === 'number') await driver.setViewport(viewport);
   // `reset` already opened the page, so an `open` that comes first would only load it again. One that
   // follows a hook still runs: the hook may have seeded data the page reads on load.
   const remainingEntrySteps = entrySteps[0] === firstOpen ? entrySteps.slice(1) : entrySteps;
@@ -245,6 +246,7 @@ async function executeSingleRun(run, ir, driver, capabilities, options, screensh
 
   return {
     name: run.name,
+    ...(typeof viewport === 'number' ? { viewport } : {}),
     entryState: run.entryState,
     ok: runOk,
     steps: stepResults,
@@ -270,6 +272,17 @@ function replanAfterFailure(ir, results) {
   }).runs;
 }
 
+/**
+ * Viewports to run the plan at, one full pass each. Resizing a page in the middle of a flow closes
+ * menus and leaves viewport-specific controls untested, so each pass keeps its size from start to end.
+ * A driver without `setViewport` gets a single pass and resizes inside `observeGeometry`.
+ */
+function planPasses(ir, driver, capabilities, options) {
+  if (!capabilities.supportsViewportResize) return [null];
+  const widths = options.viewports || ir.viewports || [1280, 390];
+  return typeof driver.setViewport === 'function' ? widths : [widths];
+}
+
 export async function runStateflow(irOrSource, driver, options = {}) {
   const t0 = performance.now();
   const ir = typeof irOrSource === 'string' ? parseStateflow(irOrSource, options) : irOrSource;
@@ -282,41 +295,34 @@ export async function runStateflow(irOrSource, driver, options = {}) {
   const plan = planExecution(ir, options);
   const screenshotCounter = { count: 0 };
 
-  const runResults = [];
+  const passes = [];
   const allRecordingSteps = [];
   let shrunkRepro = null;
 
   try {
     await driver.start();
-    let queue = [...plan.runs];
-    while (queue.length > 0) {
-      const run = queue.shift();
-      const res = await executeSingleRun(run, ir, driver, capabilities, options, screenshotCounter);
-      runResults.push(res);
-      if (options.recordDir && res.recordingSteps.length > 0) {
+    const viewports = planPasses(ir, driver, capabilities, options);
+    for (const viewport of viewports) {
+      const results = [];
+      passes.push(results);
+      const label = (run) => (viewports.length > 1 ? { ...run, name: `${run.name}@${viewport}` } : run);
+      let queue = [...plan.runs];
+      while (queue.length > 0) {
+        const run = queue.shift();
+        const res = await executeSingleRun(label(run), ir, driver, capabilities, options, screenshotCounter, viewport);
+        results.push(res);
         allRecordingSteps.push(...res.recordingSteps);
-      }
-      if (plan.strategy === 'smart' && (res.failedTransition || !res.entered)) queue = replanAfterFailure(ir, runResults);
+        if (plan.strategy === 'smart' && (res.failedTransition || !res.entered)) queue = replanAfterFailure(ir, results);
 
-      // Automatic trace shrinking on fuzz failure
-      if (!res.ok && plan.strategy === 'fuzz' && options.shrink !== false && !shrunkRepro) {
-        shrunkRepro = await shrinkTrace(run, async (candidate) => {
-          const check = await executeSingleRun(
-            candidate,
-            ir,
-            driver,
-            capabilities,
-            {
-              ...options,
-              recordDir: undefined,
-              screenshots: false,
-              _disableScreenshots: true,
-              stopOnFirstFailure: true,
-            },
-            screenshotCounter,
+        // Automatic trace shrinking on fuzz failure
+        if (!res.ok && plan.strategy === 'fuzz' && options.shrink !== false && !shrunkRepro) {
+          const probe = { ...options, recordDir: undefined, screenshots: false, _disableScreenshots: true, stopOnFirstFailure: true };
+          shrunkRepro = await shrinkTrace(
+            label(run),
+            async (candidate) =>
+              !(await executeSingleRun(candidate, ir, driver, capabilities, probe, screenshotCounter, viewport)).ok,
           );
-          return !check.ok;
-        });
+        }
       }
     }
   } finally {
@@ -332,6 +338,7 @@ export async function runStateflow(irOrSource, driver, options = {}) {
     });
   }
 
+  const runResults = passes.flat();
   const ok = runResults.every((r) => r.ok);
   const totalGeometryFindings = runResults.reduce(
     (sum, r) => sum + r.steps.reduce((s, st) => s + st.audit.findings.length + (st.diff ? st.diff.findings.length : 0), 0),
@@ -341,7 +348,9 @@ export async function runStateflow(irOrSource, driver, options = {}) {
     (sum, r) => sum + r.steps.reduce((s, st) => s + st.semantics.failures.length, 0),
     0,
   );
-  const executed = runResults.filter((r) => r.entered).map((r) => ({ entryState: r.entryState, transitions: r.completed }));
+  const executed = passes.map((results) =>
+    results.filter((r) => r.entered).map((r) => ({ entryState: r.entryState, transitions: r.completed })),
+  );
 
   return {
     ok,
@@ -355,8 +364,9 @@ export async function runStateflow(irOrSource, driver, options = {}) {
     totalActionFailures: runResults.filter((r) => r.failedTransition || !r.entered).length,
     screenshotsCaptured: screenshotCounter.count,
     durationMs: roundMs(performance.now() - t0),
-    runs: runResults.map(({ name, entryState, ok: runOk, steps, skippedRules, durationMs }) => ({
+    runs: runResults.map(({ name, viewport, entryState, ok: runOk, steps, skippedRules, durationMs }) => ({
       name,
+      ...(viewport ? { viewport } : {}),
       entryState,
       ok: runOk,
       steps,
@@ -423,7 +433,7 @@ export function formatStateflowCompact(result, maxFailures = 8) {
     for (const st of run.steps) {
       if (st.ok) continue;
       for (const sf of stepFailures(st)) {
-        addFailure({ state: st.state, via: st.via, k: sf.kind, msg: sf.message });
+        addFailure({ state: st.state, via: st.via, k: sf.kind, ...(run.viewport ? { vp: run.viewport } : {}), msg: sf.message });
       }
       for (const gf of st.audit.findings) {
         addFailure({ state: st.state, via: st.via, k: gf.kind, vp: gf.viewportId, id: gf.nodeId, m: gf.metrics });

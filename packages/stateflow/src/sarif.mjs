@@ -159,13 +159,13 @@ export function formatStateflowSarif(result, options = {}) {
         const ruleIndex = ensureRule(rules, ruleIndexMap, ruleId);
         const line = sf?.line || resolveAssertionLine(ir, stateName, sf?.assertion);
         const targetKey = sf?.action ? `${via}|${sf.action}` : sf?.assertion ? JSON.stringify(sf.assertion.target || '') : sf?.message || '';
-        const hash = computeFingerprint([ruleId, app, stateName, targetKey]);
+        const hash = computeFingerprint([ruleId, app, stateName, targetKey, ...(run.viewport ? [run.viewport] : [])]);
 
         results.push({
           ruleId,
           ruleIndex,
           level: 'error',
-          message: { text: `[${stateName} via ${via}] ${sf?.message || ruleId}` },
+          message: { text: `[${stateName} via ${via}${run.viewport ? ` @ ${run.viewport}` : ''}] ${sf?.message || ruleId}` },
           locations: [
             {
               physicalLocation: {

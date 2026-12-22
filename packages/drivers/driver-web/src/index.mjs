@@ -220,6 +220,8 @@ export function createWebDriver(options = {}) {
   let page = injectedPage;
   let ownsBrowser = false;
   let isFreshPage = false;
+  let viewport = { width: 1280, height: defaultHeight };
+  let originalViewport; // of a page this driver does not own, restored on stop
 
   const capabilities = {
     platform: options.platform || (cdpUrl ? 'electron' : 'web'),
@@ -233,7 +235,7 @@ export function createWebDriver(options = {}) {
   /** `browser.newPage()` creates its own context, so the page shares no cookies or storage. */
   async function openFreshPage() {
     isFreshPage = true;
-    return browser.newPage({ viewport: { width: 1280, height: defaultHeight } });
+    return browser.newPage({ viewport });
   }
 
   async function clearSession(p) {
@@ -272,7 +274,7 @@ export function createWebDriver(options = {}) {
       }
       const contexts = typeof browser.contexts === 'function' ? browser.contexts() : [];
       const pages = contexts[0] && typeof contexts[0].pages === 'function' ? contexts[0].pages() : [];
-      page = pages[0] || (await browser.newPage({ viewport: { width: 1280, height: defaultHeight } }));
+      page = pages[0] || (await browser.newPage({ viewport }));
       ownsBrowser = false; // never kill an attached Electron/Tauri process
       return page;
     }
@@ -301,7 +303,19 @@ export function createWebDriver(options = {}) {
       await ensurePage();
     },
 
+    async setViewport(width) {
+      const p = await ensurePage();
+      if (!ownsBrowser && originalViewport === undefined) originalViewport = p.viewportSize();
+      viewport = { width, height: defaultHeight };
+      await p.setViewportSize(viewport);
+      await settleLayout(p);
+    },
+
     async stop() {
+      if (originalViewport && !page.isClosed()) {
+        await page.setViewportSize(originalViewport);
+        originalViewport = undefined;
+      }
       if (ownsBrowser && browser && typeof browser.close === 'function') {
         await browser.close().catch(() => {});
       }

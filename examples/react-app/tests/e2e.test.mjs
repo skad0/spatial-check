@@ -277,6 +277,7 @@ describe('PulseBoard React 19 App — Full Multi-Step spatial-check + Stateflow 
         flowName: 'upgrade_checkout',
         hooks,
         stopOnFirstFailure: true,
+        assertTimeoutMs: 500, // the missing text never appears
         screenshotDir: path.join(resultsDir, 'bug-shots'),
       });
       assert.equal(brokenWizard.ok, false);

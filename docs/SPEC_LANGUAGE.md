@@ -42,7 +42,7 @@ flow promo_smoke:
 
 | Syntax | Purpose |
 |---|---|
-| `app <Name> [@ w1, w2, ...]` | Spec name and CSS-pixel/dp/pt viewports (default: `1280, 390`). |
+| `app <Name> [@ w1, w2, ...]` | Spec name and CSS-pixel/dp/pt viewports (default: `1280, 390`). On web and desktop the whole plan runs once per width, so actions and `see` are checked at that size too. |
 | `base "<url>"` | Base URL or mobile deep-link prefix prepended to relative `open` paths. |
 | `import "<path>"` | Merge `alias`, `setup`, and `always` rules from another `.ui` file (cycle-safe). A local `layout:` overrides the imported one; imported states are not merged. |
 | `always:` *(block or inline)* | Global invariants checked at **every** visited state & viewport. All six layout rules stay on unless a `layout:` or `no-*` clause narrows them. |
